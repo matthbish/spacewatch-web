@@ -105,3 +105,12 @@ test('a location can be removed in Settings, and details link back to set one', 
   await page.getByRole('link', { name: 'Set your location to check' }).click();
   await expect(page.getByRole('heading', { name: 'Your location' })).toBeFocused();
 });
+
+test('a favorited candidate is starred in place, not listed twice', async ({ page }) => {
+  await open(page, './#/favorites', { place: orlando });
+  await expect(page.getByRole('heading', { name: 'No favorites yet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Favorite Starlink Group 4-17' }).click();
+  await expect(page.getByRole('button', { name: 'Unfavorite Starlink Group 4-17' })).toHaveCount(1);
+  await expect(page.getByTestId('launch-card')).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'No favorites yet' })).toHaveCount(0);
+});

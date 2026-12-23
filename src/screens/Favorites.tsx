@@ -5,7 +5,7 @@ import { MessageState } from '../components/MessageState';
 import { PageHeader } from '../components/PageHeader';
 import { type Favorite, type FavoriteType, byNet } from '../domain';
 import { Icon, type IconName } from '../icons';
-import { sightingFor } from '../jellyfish';
+import { activeSighting, jellyfishCandidates } from '../jellyfish';
 import { paths } from '../router';
 import { setFavorite, useNow, useStore } from '../store';
 
@@ -33,7 +33,9 @@ export function FavoritesScreen() {
   const s = useStore((x) => x);
   const now = useNow();
   const launchIds = new Set(s.favorites.filter((f) => f.type === 'LAUNCH').map((f) => f.refId));
-  const launches = s.launches.filter((l) => launchIds.has(l.id)).sort(byNet);
+  // A favorited candidate is already on screen, starred, in the section above.
+  const launches = s.launches.filter((l) => launchIds.has(l.id) && !activeSighting(l, s.place, now)).sort(byNet);
+  const starredCandidate = jellyfishCandidates(s.launches, s.place, now).some((l) => launchIds.has(l.id));
   const sections = ENTITY_SECTIONS
     .map((sec) => ({ ...sec, items: s.favorites.filter((f) => f.type === sec.type) }))
     .filter((sec) => sec.items.length > 0);
@@ -42,7 +44,7 @@ export function FavoritesScreen() {
     <>
       <PageHeader title="Favorites" center />
       <JellyfishCandidates state={s} now={now} />
-      {launches.length === 0 && sections.length === 0 ? (
+      {launches.length === 0 && sections.length === 0 ? !starredCandidate && (
         <MessageState icon="star" title="No favorites yet" body="Favorite a launch, rocket, provider, launch site, or region to keep track of it here." />
       ) : (
         <div class="favorites">
@@ -51,7 +53,7 @@ export function FavoritesScreen() {
               <h2 class="section-label" id="fav-LAUNCH">Launches</h2>
               <div class="launch-grid">
                 {launches.map((launch) => (
-                  <LaunchCard key={launch.id} launch={launch} now={now} sighting={sightingFor(launch, s.place)} isFavorite
+                  <LaunchCard key={launch.id} launch={launch} now={now} isFavorite
                     onToggleFavorite={() => setFavorite('LAUNCH', launch.id, launch.missionName, false)} />
                 ))}
               </div>
