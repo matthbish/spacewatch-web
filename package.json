@@ -1,6 +1,6 @@
 {
   "name": "spacewatch-web",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "SpaceWatch — a quiet, local-first tracker for upcoming rocket launches.",
   "license": "MIT",

@@ -20,4 +20,6 @@ it('shows a progress line while busy', () => {
   expect(screen.queryByRole('progressbar')).toBeNull();
   rerender(<PageHeader title="SpaceWatch" busy />);
   expect(screen.getByRole('progressbar', { name: 'Refreshing launch data' })).toBeTruthy();
+  rerender(<PageHeader title="Globe" busy busyLabel="Loading the globe" />);
+  expect(screen.getByRole('progressbar', { name: 'Loading the globe' })).toBeTruthy();
 });

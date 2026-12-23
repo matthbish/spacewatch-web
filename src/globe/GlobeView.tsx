@@ -6,11 +6,12 @@ import { MessageState } from '../components/MessageState';
 import { type Launch, formatClock, formatLastUpdated, formatNet, hasClockTime, upcomingOnly } from '../domain';
 import { Icon } from '../icons';
 import { type Place, compass, flightPaths, formatDistance, heightInSky, placeLabel } from '../jellyfish';
+import { currentPlace } from '../location';
 import { paths } from '../router';
-import { useNow, useStore } from '../store';
-import { Engine, LAYER_STYLE, placePoint, startCamera } from './engine';
+import { getState, setPlace, showToast, useNow, useStore } from '../store';
+import { Engine, HOME_DISTANCE, LAYER_STYLE, placePoint, startCamera } from './engine';
 import { LAYERS, ON_AT_FIRST, SPEEDS, searchNames, splitName } from './layers';
-import { type Vec3, fromLatLon } from './math';
+import { type Camera, type Vec3, fromLatLon } from './math';
 import {
   type CoreData, EARTH_KM, type Elements, type LaunchGroup, type LayerId, type RecentData, describeKind, describeOrbit, displayName,
   flightFacts, isStationPart, launchYear, loadCore, loadLayer, loadRecent, locate, toSatrec,
@@ -28,6 +29,12 @@ const ISS = 25544;
 const TIANGONG = 48274;
 const OLD_DATA_MS = 4 * 86_400_000;
 const DOCKED_KM = 60;
+
+/** Beside the globe there's nothing to move it out from under. */
+const PANEL_BESIDE = '(min-width: 840px), (max-height: 480px)';
+
+/** How the globe was left, so coming back from another tab picks up where it was. Gone on reload. */
+let left: { camera: Camera; place: Place | null; on: LayerId[] } | null = null;
 
 const css = ([r, g, b]: readonly number[]) => `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)})`;
 const count = (n: number) => n.toLocaleString();
@@ -111,6 +118,8 @@ export function GlobeView() {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [query, setQuery] = useState('');
   const [speedIndex, setSpeedIndex] = useState(0);
+  const layersNow = useRef(layers);
+  layersNow.current = layers;
   const place = useStore((s) => s.place);
   const launches = useStore((s) => s.launches);
   const now = useNow();
@@ -127,7 +136,9 @@ export function GlobeView() {
       for (const id of ON_AT_FIRST) target.addLayer(id, loaded[id as 'stations' | 'bright' | 'gps']);
       setCore(loaded);
       setData((d) => ({ ...d, stations: loaded.stations, bright: loaded.bright, gps: loaded.gps }));
-      setLayers((l) => ({ ...l, stations: 'on', bright: 'on', gps: 'on' }));
+      const state = (id: LayerId): LayerState => (!left || left.on.includes(id) ? 'on' : 'off');
+      for (const id of ON_AT_FIRST) target.show(id, state(id) === 'on');
+      setLayers((l) => ({ ...l, stations: state('stations'), bright: state('bright'), gps: state('gps') }));
     } catch {
       if (!engineRef.current) return;
       setOffline(true);
@@ -135,10 +146,25 @@ export function GlobeView() {
     }
   }, []);
 
+  async function add(id: 'starlink' | 'active' | 'debris', target: Engine) {
+    const set = (state: LayerState) => setLayers((l) => ({ ...l, [id]: state }));
+    set('loading');
+    try {
+      const elements = await loadLayer(id);
+      if (engineRef.current !== target) return;
+      target.addLayer(id, elements);
+      setData((d) => ({ ...d, [id]: elements }));
+      set('on');
+    } catch {
+      if (engineRef.current === target) set('failed');
+    }
+  }
+
   useEffect(() => {
     let made: Engine;
+    const samePlace = left?.place?.lat === place?.lat && left?.place?.lon === place?.lon;
     try {
-      made = new Engine(canvas.current!, startCamera(place), {
+      made = new Engine(canvas.current!, left && samePlace ? left.camera : startCamera(place), {
         picked: (pick) => { setSheet(null); setSelection(pick && { kind: 'satellite', ...pick }); },
         failed: () => { engineRef.current = null; made.dispose(); setBroken(true); },
       });
@@ -149,6 +175,7 @@ export function GlobeView() {
     engineRef.current = made;
     setEngine(made);
     void startCore();
+    for (const id of ['starlink', 'active', 'debris'] as const) if (left?.on.includes(id)) void add(id, made);
     import('../map-data.json').then(({ default: m }) => {
       const decode = (lines: number[][]) => lines.map((deltas) => {
         let [lon, lat] = [0, 0];
@@ -158,7 +185,12 @@ export function GlobeView() {
       });
       if (engineRef.current === made) made.setOutlines(decode(m.land), decode(m.borders));
     }, () => {});
-    return () => { engineRef.current = null; made.dispose(); };
+    return () => {
+      const wanted = LAYERS.map((l) => l.id).filter((id) => layersNow.current[id] !== 'off');
+      left = { camera: made.camera, place: getState().place, on: wanted };
+      engineRef.current = null;
+      made.dispose();
+    };
   }, []);
 
   useEffect(() => {
@@ -166,7 +198,7 @@ export function GlobeView() {
     loadRecent().then(setRecent, () => setRecentFailed(true));
   }, [sheet, recent, recentFailed]);
 
-  async function toggle(id: LayerId) {
+  function toggle(id: LayerId) {
     if (!engine || layers[id] === 'loading') return;
     const set = (state: LayerState) => setLayers((l) => ({ ...l, [id]: state }));
     if (layers[id] === 'on') {
@@ -177,16 +209,7 @@ export function GlobeView() {
     }
     if (engine.has(id)) { engine.show(id, true); set('on'); return; }
     if (id === 'stations' || id === 'bright' || id === 'gps') { void startCore(); return; }
-    set('loading');
-    try {
-      const elements = await loadLayer(id);
-      if (engineRef.current !== engine) return;
-      engine.addLayer(id, elements);
-      setData((d) => ({ ...d, [id]: elements }));
-      set('on');
-    } catch {
-      set('failed');
-    }
+    void add(id, engine);
   }
 
   // ---- What's selected ---------------------------------------------------------------------------
@@ -213,6 +236,23 @@ export function GlobeView() {
     const p = engine && locate(rec, engine.now());
     if (p) engine.flyTo(p, distance);
   };
+  const [locating, setLocating] = useState(false);
+  async function goToPlace() {
+    let target = place;
+    if (!target) {
+      setLocating(true);
+      try {
+        target = await currentPlace();
+        setPlace(target);
+      } catch {
+        showToast("Couldn't get your location. You can type one in Settings.");
+        return;
+      } finally {
+        setLocating(false);
+      }
+    }
+    engineRef.current?.flyTo(placePoint(target), HOME_DISTANCE);
+  }
   function choose(layer: LayerId, index: number) {
     setSheet(null);
     setSelection({ kind: 'satellite', layer, index });
@@ -222,7 +262,7 @@ export function GlobeView() {
     setSheet(null);
     setSelection({ kind: 'launched', group: g });
     const i = recent!.recent.id.indexOf(g.objects[0]);
-    if (i >= 0) face(toSatrec(recent!.recent, i), 3.3);
+    if (i >= 0) face(toSatrec(recent!.recent, i), HOME_DISTANCE);
   }
   function chooseUpcoming(launch: Launch) {
     setSheet(null);
@@ -259,7 +299,7 @@ export function GlobeView() {
 
   const onHeight = useCallback((pixels: number) => {
     const height = canvas.current?.clientHeight ?? 0;
-    engineRef.current?.setCovered(height && !matchMedia('(min-width: 840px)').matches ? pixels / height : 0);
+    engineRef.current?.setCovered(height && !matchMedia(PANEL_BESIDE).matches ? pixels / height : 0);
   }, []);
   // Phone keyboards cover the bottom of the page without resizing it, which would hide the results.
   const [keyboard, setKeyboard] = useState(0);
@@ -267,8 +307,9 @@ export function GlobeView() {
     const seen = window.visualViewport;
     if (sheet !== 'search' || !seen) return;
     const measure = () => {
-      const covered = seen.scale > 1.01 ? 0 : Math.round(window.innerHeight - seen.height - seen.offsetTop);
-      setKeyboard(covered > 100 ? covered : 0);
+      const bottom = canvas.current?.getBoundingClientRect().bottom ?? 0;
+      const covered = seen.scale > 1.01 ? 0 : Math.round(bottom - seen.height - seen.offsetTop);
+      setKeyboard(covered > 60 ? covered : 0);
     };
     measure();
     seen.addEventListener('resize', measure);
@@ -314,6 +355,8 @@ export function GlobeView() {
       <div class="globe__zoom">
         <button type="button" class="icon-button" aria-label="Zoom in" onClick={() => engine?.zoom(1 / 1.5)}><Icon name="add" /></button>
         <button type="button" class="icon-button" aria-label="Zoom out" onClick={() => engine?.zoom(1.5)}><Icon name="remove" /></button>
+        <button type="button" class="icon-button" aria-label="Go to my location" title="Go to my location" aria-busy={locating} disabled={locating}
+          onClick={() => void goToPlace()}><Icon name="myLocation" /></button>
       </div>
 
       <div class={`globe__dock${keyboard ? ' globe__dock--typing' : ''}`} style={keyboard ? { bottom: `${keyboard}px`, '--keyboard': `${keyboard}px` } : undefined}>
@@ -340,7 +383,7 @@ export function GlobeView() {
                   </label>
                   <input id={`layer-${l.id}`} type="checkbox" role="switch" class="switch" aria-describedby={`layer-${l.id}-desc`}
                     checked={layers[l.id] === 'on' || layers[l.id] === 'loading'} aria-busy={layers[l.id] === 'loading'}
-                    onChange={(e) => { e.currentTarget.checked = layers[l.id] === 'on' || layers[l.id] === 'loading'; void toggle(l.id); }} />
+                    onChange={(e) => { e.currentTarget.checked = layers[l.id] === 'on' || layers[l.id] === 'loading'; toggle(l.id); }} />
                 </div>
               );
             })}

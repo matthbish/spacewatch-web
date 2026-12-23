@@ -17,7 +17,7 @@ export function GlobeScreen() {
   }, []);
   return (
     <div class="globe always-dark">
-      <PageHeader title="Around Earth" back busy={!View && !failed} />
+      <PageHeader title="Globe" center busy={!View && !failed} busyLabel="Loading the globe" />
       {View && <View />}
       {failed && (
         <MessageState icon="wifiOff" title="Couldn't load the globe" body="Check your connection and try again.">

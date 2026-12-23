@@ -15,14 +15,15 @@ import { SupportScreen } from './screens/Support';
 import { MessageState } from './components/MessageState';
 import { type ThemeMode, useStore } from './store';
 
-// Top-level sections. A future "Satellites" or "ISS" is one more entry here plus a route.
+// Top-level sections.
 const NAV: { route: Route['name']; href: string; label: string; icon: IconName }[] = [
   { route: 'home', href: paths.home, label: 'Launches', icon: 'rocketLaunch' },
   { route: 'favorites', href: paths.favorites, label: 'Favorites', icon: 'star' },
+  { route: 'globe', href: paths.globe, label: 'Globe', icon: 'public' },
   { route: 'settings', href: paths.settings, label: 'Settings', icon: 'settings' },
 ];
 
-const TOP_LEVEL = new Set<Route['name']>(['home', 'favorites', 'settings']);
+const TOP_LEVEL = new Set<Route['name']>(NAV.map((item) => item.route));
 
 function screenFor(route: Route) {
   switch (route.name) {

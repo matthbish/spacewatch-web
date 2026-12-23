@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { HOUR, dto, isMobile, mockApi, seedStorage } from './helpers';
+import { HOUR, dto, isMobile, mockApi, navLink, seedStorage } from './helpers';
 
 const orbits = JSON.parse(readFileSync('src/globe/test-orbits.json', 'utf8')) as Record<string, unknown>;
 const NOW = Date.parse('2026-12-24T00:00:00Z');
@@ -28,15 +28,46 @@ const canvas = (page: Page) => page.getByTestId('globe-canvas');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const drawn = (page: Page, n: number) => expect(canvas(page)).toHaveAttribute('data-drawn', String(n));
 
-test('is only reachable by typing its address', async ({ page }) => {
+test('is a tab, and stays within the space the navigation leaves', async ({ page }, info) => {
   await open(page);
-  await expect(page.getByRole('heading', { level: 1, name: 'Around Earth' })).toBeVisible();
-  await expect(page).toHaveTitle('Around Earth · SpaceWatch');
-  for (const route of ['#/', '#/favorites', '#/settings', '#/support', '#/launch/crs']) {
-    await page.goto(`./${route}`);
-    await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Around Earth');
-    await expect(page.locator('a[href*="globe"]')).toHaveCount(0);
-  }
+  await expect(page.getByRole('heading', { level: 1, name: 'Globe' })).toBeVisible();
+  await expect(page).toHaveTitle('Globe · SpaceWatch');
+  await expect(navLink(page, 'Globe')).toHaveAttribute('aria-current', 'page');
+  const nav = (await page.getByRole('navigation', { name: 'Primary' }).boundingBox())!;
+  const globe = (await canvas(page).boundingBox())!;
+  if (isMobile(info)) expect(globe.y + globe.height).toBeCloseTo(nav.y, 0);
+  else expect(globe.x).toBeCloseTo(nav.x + nav.width, 0);
+  await navLink(page, 'Settings').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await navLink(page, 'Globe').click();
+  await drawn(page, 12);
+});
+
+test('is how you left it after visiting another tab', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  await button(page, 'Show').click();
+  await page.getByRole('switch', { name: 'Starlink' }).click();
+  await page.getByRole('switch', { name: 'GPS' }).click();
+  await drawn(page, 12);
+  await button(page, 'Close').click();
+  const label = page.locator('.globe-mark--place');
+  const spot = async () => { const b = await label.evaluate((e) => e.getBoundingClientRect().toJSON() as DOMRect); return [Math.round(b.x), Math.round(b.y)]; };
+  await page.waitForTimeout(900);
+  await canvas(page).focus();
+  await page.keyboard.press('ArrowRight');
+  await button(page, 'Zoom in').click();
+  await page.waitForTimeout(500);
+  const before = await spot();
+  await navLink(page, 'Favorites').click();
+  await expect(canvas(page)).toHaveCount(0);
+  await navLink(page, 'Globe').click();
+  await drawn(page, 12);
+  expect(await spot()).toEqual(before);
+  await button(page, 'Show').click();
+  await expect(page.getByRole('switch', { name: 'Starlink' })).toBeChecked();
+  await expect(page.getByRole('switch', { name: 'GPS' })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Bright satellites' })).toBeChecked();
 });
 
 test('the rest of the app never downloads any of it', async ({ page }) => {
@@ -106,6 +137,13 @@ test('results stay above the phone keyboard, and Go picks the first', async ({ p
   await button(page, 'Search').click();
   const field = page.getByLabel('Satellite name');
   await expect(field).toBeFocused();
+  const clipped = await field.evaluate((e) => {
+    const { outlineWidth, outlineOffset } = getComputedStyle(e);
+    const ring = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+    const [box, frame] = [e.getBoundingClientRect(), e.closest('.globe-panel__body')!.getBoundingClientRect()];
+    return ring <= 0 || box.top - ring < frame.top || box.left - ring < frame.left || box.right + ring > frame.right;
+  });
+  expect(clipped).toBe(false);
   await field.fill('hubble');
   const covered = 300;
   await page.evaluate((px) => {
@@ -167,6 +205,47 @@ test('keys and buttons turn and zoom it too', async ({ page }) => {
   const turned = await at();
   await button(page, 'Zoom in').click();
   await expect.poll(at).not.toBe(turned);
+});
+
+const centered = async (page: Page) => {
+  const globe = (await canvas(page).boundingBox())!;
+  const mark = await page.locator('.globe-mark--place').evaluate((e) => ({ ...(e.getBoundingClientRect().toJSON() as DOMRect), shown: getComputedStyle(e).visibility }));
+  return mark.shown === 'visible' && Math.abs(mark.x - globe.x - globe.width / 2) < 3 && Math.abs(mark.y - globe.y - globe.height / 2) < 3;
+};
+
+test('one button comes back to the saved location', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  expect(await centered(page)).toBe(true);
+  await canvas(page).focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
+  await button(page, 'Zoom out').click();
+  await expect.poll(() => centered(page)).toBe(false);
+  await button(page, 'Go to my location').click();
+  await expect.poll(() => centered(page)).toBe(true);
+});
+
+test('with no saved location, it finds and keeps the current one', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 51.5072, longitude: -0.1276 });
+  await open(page, { place: null });
+  await drawn(page, 12);
+  await expect(page.locator('.globe-mark--place')).toHaveCount(0);
+  await button(page, 'Go to my location').click();
+  await expect.poll(async () => (await page.locator('.globe-mark--place').count()) > 0 && centered(page)).toBe(true);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('spacewatch.place')!) as object)).toMatchObject({ lat: 51.51, lon: -0.13 });
+});
+
+test('says so when the current location is refused', async ({ page, context }) => {
+  await context.clearPermissions();
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = (_ok, fail) => fail?.({ code: 1 } as GeolocationPositionError);
+  });
+  await open(page, { place: null });
+  await drawn(page, 12);
+  await button(page, 'Go to my location').click();
+  await expect(page.getByText("Couldn't get your location. You can type one in Settings.")).toBeVisible();
+  await expect(button(page, 'Go to my location')).toBeEnabled();
 });
 
 test('drag turns the globe without selecting anything', async ({ page }) => {
@@ -271,7 +350,7 @@ test('explains itself on a device without 3D graphics', async ({ page }) => {
   });
   await open(page);
   await expect(page.getByRole('heading', { name: "The globe can't be shown here" })).toBeVisible();
-  await button(page, 'Back').click();
+  await navLink(page, 'Launches').click();
   await expect(page.getByTestId('launch-card').first()).toBeVisible();
 });
 
@@ -290,12 +369,25 @@ test('leaving and returning starts cleanly', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('on its side, a phone still has room for both panel and globe', async ({ page }, info) => {
+  test.skip(!isMobile(info), 'mobile layout');
+  await page.setViewportSize({ width: 740, height: 360 });
+  await open(page);
+  await button(page, 'Show').click();
+  const panel = (await page.getByRole('region', { name: 'Show' }).boundingBox())!;
+  expect(panel.y).toBeGreaterThanOrEqual(0);
+  expect(panel.height).toBeGreaterThan(180);
+  expect(panel.x + panel.width).toBeLessThan(400);
+  await button(page, 'Close').click();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+});
+
 test('fits small phones: every control on screen and big enough to tap', async ({ page }, info) => {
   test.skip(!isMobile(info), 'mobile layout');
   for (const width of [320, 360, 412]) {
     await page.setViewportSize({ width, height: 640 });
     if (width === 320) await open(page);
-    for (const name of ['Show', 'Launches', 'Search', 'Zoom in', 'Zoom out']) {
+    for (const name of ['Show', 'Launches', 'Search', 'Zoom in', 'Zoom out', 'Go to my location']) {
       const box = (await button(page, name).boundingBox())!;
       expect(box.x, `${name} at ${width}`).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, `${name} at ${width}`).toBeLessThanOrEqual(width);

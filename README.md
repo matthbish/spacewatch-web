@@ -21,11 +21,12 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
 - **Jellyfish map** — on a launch's page, the estimated flight path and the area where the plume
   could glow, for any launch that could make one somewhere.
 - **Add to calendar** — any launch with at least a date, with its own alerts.
-- **Around Earth** (`#/globe`, not linked from the app yet) — a globe to spin and zoom, with real
+- **Globe** — a globe to spin and zoom, with real
   day and night and the live positions of space stations, bright satellites, and GPS, plus Starlink,
   every other working satellite, and tracked debris on request. Tap one for its height, speed, and
   orbit, and when to see a station from where you are. Shows where recent launches ended up and
-  where the next ones will fly. Time can be sped up.
+  where the next ones will fly. Time can be sped up, and one button
+  comes back to your saved location (or finds your current one).
 - **Reminders** — 24 h and 1 h before favorited launches, plus "new launch added" for favorited
   rockets/providers/sites/regions, via Web Notifications. Permission is only requested when you
   first favorite something (or tap *Allow notifications* in Settings).

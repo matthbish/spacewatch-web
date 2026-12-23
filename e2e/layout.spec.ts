@@ -77,7 +77,7 @@ test('desktop: rail layout is identical on every page — mark centered, Support
   test.skip(isMobile(info), 'desktop layout');
   await page.setViewportSize({ width: 1280, height: 800 });
   const positions: string[] = [];
-  for (const route of ['#/', '#/favorites', '#/settings', '#/support', '#/launch/f9-1']) {
+  for (const route of ['#/', '#/favorites', '#/globe', '#/settings', '#/support', '#/launch/f9-1']) {
     await page.goto(`./${route}`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Primary' });

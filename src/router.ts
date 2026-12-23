@@ -14,7 +14,6 @@ export type Route =
   | { name: 'favorites' }
   | { name: 'settings'; section?: SettingsSection }
   | { name: 'support' }
-  /** Not linked from anywhere yet, so it can be tried out before it gets a tab. */
   | { name: 'globe' }
   | { name: 'launch'; id: string }
   | { name: 'entity'; type: FavoriteType; id: string; label: string }
@@ -38,6 +37,7 @@ export function parseRoute(hash: string): Route {
 export const paths = {
   home: '#/',
   favorites: '#/favorites',
+  globe: '#/globe',
   settings: '#/settings',
   install: '#/settings/install',
   location: '#/settings/location',

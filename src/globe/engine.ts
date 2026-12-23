@@ -349,11 +349,14 @@ export class Engine {
   satrec(id: LayerId, index: number): SatRec { return toSatrec(this.layers.get(id)!.elements, index); }
 }
 
+/** Far enough back to see the whole globe. */
+export const HOME_DISTANCE = 3.3;
+
 export const startCamera = (place: Place | null): Camera => ({
   lat: clamp(place?.lat ?? 20, -60, 60),
   // Without a saved place, the time zone is a good enough guess at which side of the world to show.
   lon: place?.lon ?? wrapDegrees(-new Date().getTimezoneOffset() / 4),
-  distance: 3.3,
+  distance: HOME_DISTANCE,
 });
 
 export const placePoint = (place: Place) => fromLatLon(place.lat, place.lon, 1.002);

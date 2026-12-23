@@ -811,7 +811,7 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .main.main--globe { animation: none; padding: 0; max-width: none; }
 .globe {
   position: fixed;
-  inset: 0;
+  inset: 0 0 calc(var(--nav-height) + var(--safe-bottom));
   overflow: hidden;
   background: #050508;
   color: var(--on-surface);
@@ -823,7 +823,6 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .globe__canvas:focus-visible { outline-offset: -3px; }
 .globe .page-header { position: absolute; z-index: 3; inset: 0 0 auto; margin: 0; background: linear-gradient(rgb(5 5 8 / 0.75), transparent); pointer-events: none; }
 .globe .page-header button { pointer-events: auto; }
-.globe .page-header__title { text-align: left; font-size: 20px; }
 .globe .message-state { position: absolute; inset: 0; }
 
 .globe__markers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -838,6 +837,8 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 
 .globe__zoom { position: absolute; z-index: 2; right: calc(8px + env(safe-area-inset-right, 0px)); top: calc(72px + var(--safe-top)); display: flex; flex-direction: column; border-radius: 24px; background: rgb(24 24 28 / 0.72); }
 
+.globe__zoom [aria-busy='true'] { opacity: 0.5; }
+
 .globe__dock {
   position: absolute;
   z-index: 2;
@@ -846,7 +847,7 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 0 12px calc(12px + var(--safe-bottom));
+  padding: 0 12px 12px;
   pointer-events: none;
 }
 .globe__dock > * { pointer-events: auto; }
@@ -871,7 +872,8 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .globe-panel {
   width: 100%;
   max-width: 480px;
-  max-height: min(46dvh, 420px);
+  /* The last part leaves room for the zoom and location buttons on short phones. */
+  max-height: min(46dvh, 420px, 100dvh - 384px);
   display: flex;
   flex-direction: column;
   border: 1px solid var(--outline-variant);
@@ -879,13 +881,13 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
   background: rgb(20 20 23 / 0.98);
   animation: page-in 200ms var(--ease);
 }
-.globe__dock--typing .globe-panel { max-height: min(46dvh, 420px, 100dvh - var(--keyboard) - 84px); }
-.globe-panel__head { display: flex; align-items: flex-start; gap: 8px; padding: 12px 6px 6px 18px; }
+.globe__dock--typing .globe-panel { max-height: min(46dvh, 420px, 100dvh - var(--nav-height) - var(--safe-bottom) - var(--keyboard) - 84px); }
+.globe-panel__head { display: flex; align-items: flex-start; gap: 8px; padding: 12px 6px 2px 18px; }
 .globe-panel__titles { flex: 1; min-width: 0; padding-top: 4px; }
 .globe-panel__titles h2 { font-size: 17px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
 .globe-panel__titles p { font-size: 13px; line-height: 18px; color: var(--on-surface-variant); }
 .globe-panel__head .icon-button { margin-top: -6px; }
-.globe-panel__body { overflow-y: auto; overscroll-behavior: contain; padding: 0 18px 16px; }
+.globe-panel__body { overflow-y: auto; overscroll-behavior: contain; /* Scrolling clips whatever sticks out, focus rings included. */ padding: 4px 18px 16px; }
 .globe-panel .setting-row { min-height: 52px; gap: 12px; }
 .globe-swatch { flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .globe-count { font-size: 13px; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
@@ -901,11 +903,17 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .globe-list__main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .globe-list__main small { display: block; font-size: 12px; line-height: 16px; color: var(--on-surface-variant); }
 .globe-list__end { flex: none; font-size: 12px; color: var(--on-surface-variant); }
-.globe-search { width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--outline); border-radius: var(--radius-sm); background: var(--surface-container-low); font-size: 16px; user-select: text; -webkit-user-select: text; }
+.globe-search { width: 100%; min-height: 44px; margin-bottom: 8px; padding: 0 14px; border: 1px solid var(--outline); border-radius: var(--radius-sm); background: var(--surface-container-low); font-size: 16px; user-select: text; -webkit-user-select: text; }
 
+/* A phone on its side: the panel goes beside the globe, where the title was, to have any
+   room at all. The highlighted tab still names the page. */
+@media (max-height: 480px) and (max-width: 839px) {
+  .globe .page-header__title { opacity: 0; }
+  .globe__dock { align-items: flex-start; }
+  .globe-panel { width: 360px; max-height: calc(100dvh - var(--nav-height) - var(--safe-bottom) - 78px); }
+}
 @media (min-width: 840px) {
-  .globe { left: var(--rail-width); }
-  .globe .page-header__title { font-size: 24px; }
+  .globe { left: var(--rail-width); bottom: 0; }
   .globe__dock { align-items: flex-start; padding: 0 24px 24px; }
   .globe-panel { width: 380px; max-height: min(70dvh, 620px, 100dvh - 152px); }
   .globe__zoom { right: 24px; top: auto; bottom: 24px; }
