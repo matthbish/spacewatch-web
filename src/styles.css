@@ -822,7 +822,9 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .globe__canvas:active { cursor: grabbing; }
 .globe__canvas:focus-visible { outline-offset: -3px; }
 .globe .page-header { position: absolute; z-index: 3; inset: 0 0 auto; margin: 0; background: linear-gradient(rgb(5 5 8 / 0.75), transparent); pointer-events: none; }
-.globe .page-header button { pointer-events: auto; }
+.globe .page-header button, .globe .page-header a { pointer-events: auto; }
+/* As wide as the Sky button, to keep the title in the middle. */
+.globe .page-header--center:has(.globe__sky)::before { width: 80px; }
 .globe .message-state { position: absolute; inset: 0; }
 
 .globe__markers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -858,7 +860,7 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 /* Four labeled buttons only fit beside their icons on wider screens; Search is all icon. */
 @media (max-width: 439px) {
   .globe .pill-link { padding: 0 14px; }
-  .globe .pill-link:not([aria-label='Search']) .icon { display: none; }
+  .globe__bar .pill-link:not([aria-label='Search']) .icon { display: none; }
 }
 @media (max-width: 349px) {
   .globe__bar { gap: 4px; }
@@ -897,6 +899,8 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .globe-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; font-variant-numeric: tabular-nums; }
 .globe-facts__wide { grid-column: 1 / -1; }
 .globe-facts .detail-row dd { font-size: 15px; line-height: 21px; }
+.globe-facts__sky { width: 100%; justify-content: center; gap: 8px; margin-top: 10px; }
+.globe-facts__sky:hover { text-decoration: none; }
 .globe-copy { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); margin-bottom: 8px; }
 .globe-copy .countdown { color: var(--on-surface); }
 .globe-subhead { font-size: 13px; font-weight: 500; color: var(--primary); padding: 8px 0 2px; }
@@ -914,6 +918,7 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 @media (max-height: 480px) and (max-width: 839px) {
   .globe .page-header__title { opacity: 0; }
   .globe__zoom { top: 8px; }
+  .globe .page-header__actions { margin-right: 56px; }
   .globe__dock { align-items: flex-start; }
   .globe-panel { width: 360px; max-height: calc(100dvh - var(--nav-height) - var(--safe-bottom) - 78px); }
 }

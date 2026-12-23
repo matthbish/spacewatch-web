@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type CoreData, toSatrec } from './orbits';
 import { type VisiblePass, sightingsByDay, visiblePasses } from './passes';
-import { byDate, dayName, isEasy, pair, shortName, targets, visibleToEye } from './sightings';
+import { byDate, dayName, idInSky, isEasy, pair, shortName, targets, visibleToEye } from './sightings';
 import orbits from './test-orbits.json';
 
 const NOW = Date.parse('2026-12-24T00:00:00Z');
@@ -22,6 +22,15 @@ it('looks for stations and bright satellites, not what is docked or too small to
   expect(visibleToEye('stations', 'KNACKSAT-2', 1)).toBe(false);
   expect(visibleToEye('stations', 'CREW DRAGON 13', 1)).toBe(true);
   expect(visibleToEye('starlink', 'STARLINK-1', 1)).toBe(false);
+});
+
+it('sends you to the station for a ship docked there', () => {
+  const { stations } = core;
+  const at = (name: string) => idInSky(stations, stations.name.findIndex((n) => n.startsWith(name)), NOW);
+  expect(at('SOYUZ-MS 29')).toBe(25544);
+  expect(at('ISS (ZARYA)')).toBe(25544);
+  expect(at('CSS')).toBe(48274);
+  expect(idInSky(core.bright, 0, NOW)).toBe(core.bright.id[0]);
 });
 
 describe('two weeks of passes', () => {

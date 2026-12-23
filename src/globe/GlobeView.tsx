@@ -7,6 +7,7 @@ import { type Launch, formatClock, formatLastUpdated, formatNet, hasClockTime, u
 import { Icon } from '../icons';
 import { type Place, compass, flightPaths, formatDistance, heightInSky, placeLabel } from '../jellyfish';
 import { currentPlace } from '../location';
+import { isPhone } from '../platform';
 import { paths } from '../router';
 import { getState, setPlace, showToast, useNow, useStore } from '../store';
 import { Engine, HOME_DISTANCE, LAYER_STYLE, placePoint, startCamera } from './engine';
@@ -18,7 +19,7 @@ import {
 } from './orbits';
 import type { VisiblePass } from './passes';
 import { Sightings } from './Sightings';
-import { ISS, type Seen, TIANGONG, dockedAt, isStation, pair, targets, visibleToEye } from './sightings';
+import { ISS, type Seen, TIANGONG, dockedAt, idInSky, isStation, pair, targets, visibleToEye } from './sightings';
 
 type Selection =
   | { kind: 'satellite'; layer: LayerId; index: number; /** The one picked from the list; otherwise the next. */ pass?: VisiblePass }
@@ -33,9 +34,10 @@ const OLD_DATA_MS = 4 * 86_400_000;
 const PANEL_BESIDE = '(min-width: 840px), (max-height: 480px)';
 
 /** How the globe was left, so coming back from another tab picks up where it was. Gone on reload. */
-let left: { camera: Camera; place: Place | null; on: LayerId[] } | null = null;
+let left: { camera: Camera; place: Place | null; on: LayerId[]; open?: { layer: LayerId; id: number; pass?: VisiblePass } } | null = null;
 
 const css = ([r, g, b]: readonly number[]) => `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)})`;
+const isSamePlace = (a?: Place | null, b?: Place | null) => a?.lat === b?.lat && a?.lon === b?.lon;
 const count = (n: number) => n.toLocaleString();
 
 function useEverySecond(): number {
@@ -77,6 +79,9 @@ function NextPass({ engine, elements, index, place, chosen }: { engine: Engine; 
         {!place ? <a href={paths.location}>Set your location to find out when</a>
           : pass === undefined ? 'Checking…'
             : pass ? describePass(pass, isStation(elements.id[index])) : `Not from ${place.name} in the next two weeks.`}
+        {place && pass && isPhone() && (
+          <a class="button button--tonal globe-facts__sky" href={paths.findInSky(idInSky(elements, index, engine.now()))}><Icon name="camera" />Find it in the sky</a>
+        )}
       </dd>
     </div>
   );
@@ -120,6 +125,7 @@ export function GlobeView() {
   const [speedIndex, setSpeedIndex] = useState(0);
   const layersNow = useRef(layers);
   layersNow.current = layers;
+  const openNow = useRef<NonNullable<typeof left>['open']>(undefined);
   const place = useStore((s) => s.place);
   const launches = useStore((s) => s.launches);
   const now = useNow();
@@ -139,6 +145,12 @@ export function GlobeView() {
       const state = (id: LayerId): LayerState => (!left || left.on.includes(id) ? 'on' : 'off');
       for (const id of ON_AT_FIRST) target.show(id, state(id) === 'on');
       setLayers((l) => ({ ...l, stations: state('stations'), bright: state('bright'), gps: state('gps') }));
+      const open = left?.open;
+      const index = open && open.layer in loaded ? loaded[open.layer as 'stations' | 'bright' | 'gps'].id.indexOf(open.id) : -1;
+      if (open && index >= 0) {
+        const pass = open.pass && open.pass.end > Date.now() && isSamePlace(left?.place, getState().place) ? open.pass : undefined;
+        setSelection((s) => s ?? { kind: 'satellite', layer: open.layer, index, pass });
+      }
     } catch {
       if (!engineRef.current) return;
       setOffline(true);
@@ -162,9 +174,8 @@ export function GlobeView() {
 
   useEffect(() => {
     let made: Engine;
-    const samePlace = left?.place?.lat === place?.lat && left?.place?.lon === place?.lon;
     try {
-      made = new Engine(canvas.current!, left && samePlace ? left.camera : startCamera(place), {
+      made = new Engine(canvas.current!, left && isSamePlace(left.place, place) ? left.camera : startCamera(place), {
         picked: (pick) => { setSheet(null); setSelection(pick && { kind: 'satellite', ...pick }); },
         failed: () => { engineRef.current = null; made.dispose(); setBroken(true); },
       });
@@ -187,7 +198,7 @@ export function GlobeView() {
     }, () => {});
     return () => {
       const wanted = LAYERS.map((l) => l.id).filter((id) => layersNow.current[id] !== 'off');
-      left = { camera: made.camera, place: getState().place, on: wanted };
+      left = { camera: made.camera, place: getState().place, on: wanted, open: openNow.current };
       engineRef.current = null;
       made.dispose();
     };
@@ -215,6 +226,7 @@ export function GlobeView() {
   // ---- What's selected ---------------------------------------------------------------------------
 
   const picked = selection?.kind === 'satellite' ? data[selection.layer] : undefined;
+  openNow.current = selection?.kind === 'satellite' && picked ? { layer: selection.layer, id: picked.id[selection.index], pass: selection.pass } : undefined;
   const pickedRec = useMemo(
     () => (selection?.kind === 'satellite' && picked ? toSatrec(picked, selection.index) : null), [selection, picked]);
   const group = useMemo(() => {
@@ -436,7 +448,7 @@ export function GlobeView() {
             ) : !core ? <p class="hint">{offline ? "Couldn't load satellite positions." : 'Loading…'}</p>
               : (
                 <>
-                  {matchMedia('(pointer: coarse)').matches && <a class="button button--tonal sightings__sky" href={paths.sky}><Icon name="camera" />Find them with your camera</a>}
+                  {isPhone() && <a class="button button--tonal sightings__sky" href={paths.sky}><Icon name="camera" />Find them with your camera</a>}
                   <Sightings seen={sky?.place === place ? sky.seen : []} searching={sky?.place !== place || sky.searching} now={now} placeName={placeLabel(place)}
                 all={allSightings} onAll={setAllSightings} onChoose={chooseSighting} />
                 </>

@@ -31,7 +31,7 @@ function screenFor(route: Route) {
     case 'favorites': return <FavoritesScreen />;
     case 'settings': return <SettingsScreen section={route.section} />;
     case 'globe': return <GlobeScreen />;
-    case 'sky': return <SkyScreen />;
+    case 'sky': return <SkyScreen find={route.find} />;
     case 'support': return <SupportScreen />;
     case 'launch': return <DetailScreen id={route.id} />;
     case 'entity': return <EntityLaunchesScreen type={route.type} id={route.id} label={route.label} />;

@@ -26,6 +26,12 @@ export function dockedAt(e: Elements, station: number, at: number): number[] {
   });
 }
 
+/** What to look for in the sky: a docked ship is one light with its station. */
+export function idInSky(e: Elements, index: number, at: number): number {
+  const host = e.id.findIndex((id, i) => i !== index && isStation(id) && dockedAt(e, i, at).includes(index));
+  return e.id[host < 0 ? index : host];
+}
+
 /**
  * What can be seen without a telescope. The stations group also lists tiny satellites released from
  * the station, which can't, and docked ships, which look like one light with it.

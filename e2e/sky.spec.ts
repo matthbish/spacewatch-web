@@ -14,7 +14,7 @@ const STATION = { azimuth: 12, elevation: 27 };
 const winterville = { name: 'Winterville, NC', lat: 35.53, lon: -77.4 };
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
-async function open(page: Page, opts: { now?: number; place?: object | null; camera?: boolean; motion?: 'granted' | 'denied' } = {}) {
+async function open(page: Page, opts: { now?: number; place?: object | null; camera?: boolean; motion?: 'granted' | 'denied'; path?: string } = {}) {
   await page.clock.install({ time: opts.now ?? PASS });
   await mockApi(page);
   await page.route('https://raw.githubusercontent.com/**', (route) => route.fulfill({
@@ -37,7 +37,7 @@ async function open(page: Page, opts: { now?: number; place?: object | null; cam
     };
   }, opts.camera ?? true);
   if (opts.place !== null) await seedStorage(page, { 'spacewatch.place': opts.place ?? winterville });
-  await page.goto('./#/globe/sky');
+  await page.goto(`./${opts.path ?? '#/globe/sky'}`);
 }
 /** Points the phone, by magnetic compass, reporting it over and over the way Android does. */
 const point = (page: Page, heading: number, tilt: number) => page.evaluate(([h, t]) => {
@@ -148,4 +148,78 @@ test('phones get there from Sightings, and Back returns to the globe', async ({ 
   await expect(page.getByRole('heading', { level: 1, name: 'Sky' })).toBeVisible();
   await button(page, 'Back').click();
   await expect(page.getByRole('heading', { level: 1, name: 'Globe' })).toBeVisible();
+});
+
+test('phones have it in the corner of the globe, clear of everything else', async ({ page }, info) => {
+  await open(page, { path: '#/globe' });
+  const sky = page.getByRole('link', { name: 'Sky: find satellites with your camera' });
+  await expect(button(page, 'Zoom in')).toBeVisible();
+  if (!isMobile(info)) { await expect(sky).toHaveCount(0); return; }
+  for (const [width, height] of [[320, 568], [412, 839], [740, 360], [915, 412]]) {
+    await page.setViewportSize({ width, height });
+    const at = (await sky.boundingBox())!;
+    const zoom = (await page.locator('.globe__zoom').boundingBox())!;
+    const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+    const size = `${width}x${height}`;
+    expect(at.height, size).toBeGreaterThanOrEqual(43);
+    expect(at.x + at.width, size).toBeLessThanOrEqual(width);
+    expect(at.x, size).toBeGreaterThanOrEqual(title.x + title.width - 1);
+    expect(at.x + at.width <= zoom.x || at.y + at.height <= zoom.y || zoom.y + zoom.height <= at.y, size).toBe(true);
+    if (width < 840) expect(Math.abs(title.x + title.width / 2 - width / 2), size).toBeLessThan(width === 740 ? 60 : 6);
+  }
+  await sky.click();
+  await expect(page.getByRole('heading', { name: 'Point your phone at the sky' })).toBeVisible();
+});
+
+test('a satellite can be looked for by name, and is still open on the way back', async ({ page }, info) => {
+  test.skip(!isMobile(info), 'needs a phone');
+  await open(page, { path: '#/globe' });
+  await button(page, 'Search').click();
+  await page.getByLabel('Satellite name').fill('soyuz');
+  await page.getByRole('list', { name: 'Results' }).getByRole('button').first().click();
+  const panel = page.locator('.globe-panel');
+  const title = await panel.getByRole('heading').textContent();
+  // A docked ship is one light with its station.
+  await panel.getByRole('link', { name: 'Find it in the sky' }).click();
+  await expect(page).toHaveURL(/#\/globe\/sky\/25544$/);
+  await button(page, 'Start').click();
+  await point(page, 190, 0);
+  await expect(page.getByRole('heading', { name: 'International Space Station' })).toBeVisible();
+  await expect(page.locator('.sky__guide')).toHaveText(/Turn/);
+  await button(page, 'Back').click();
+  await expect(panel.getByRole('heading', { name: title! })).toBeVisible();
+});
+
+test('there is no camera button for what cannot be seen', async ({ page }, info) => {
+  test.skip(!isMobile(info), 'needs a phone');
+  await open(page, { path: '#/globe' });
+  await button(page, 'Search').click();
+  await page.getByLabel('Satellite name').fill('biir');
+  await page.getByRole('list', { name: 'Results' }).getByRole('button').first().click();
+  await expect(page.locator('.globe-facts')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Find it in the sky' })).toHaveCount(0);
+});
+
+test('waits for the one you asked for, and steers you to where it will appear', async ({ page }) => {
+  await open(page, { now: Date.parse('2026-12-29T09:00:00Z'), path: '#/globe/sky/25544' });
+  await button(page, 'Start').click();
+  await point(page, 190, 0);
+  await expect(page.getByRole('heading', { name: 'International Space Station' })).toBeVisible();
+  await expect(page.getByText('Today at 11:06 AM, look north.')).toBeVisible();
+  await expect(page.locator('.sky__guide')).toHaveCount(0);
+
+  await page.clock.setSystemTime(Date.parse('2026-12-29T10:55:00Z'));
+  await expect(page.locator('.sky__guide')).toHaveText(/Turn/);
+  await point(page, 352, 15);
+  await expect(page.locator('.sky__guide')).toHaveText('It will appear in front of you');
+
+  await page.clock.setSystemTime(PASS);
+  await expect(page.getByText('Space station · Visible now')).toBeVisible();
+});
+
+test('an unknown satellite falls back to whatever is up', async ({ page }) => {
+  await open(page, { path: '#/globe/sky/1' });
+  await button(page, 'Start').click();
+  await point(page, 190, 0);
+  await expect(page.getByRole('heading', { name: 'International Space Station' })).toBeVisible();
 });

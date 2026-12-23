@@ -199,6 +199,30 @@ test('lists what to look up for, soonest first, and shows the one you pick', asy
   await expect(page.getByTestId('next-pass')).not.toContainText('Dec 29');
 });
 
+test('a pass you picked is there when you come back, unless you moved', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 51.51, longitude: -0.13 });
+  await open(page);
+  await drawn(page, 12);
+  await button(page, 'Sightings').click();
+  const panel = page.getByRole('region', { name: 'Sightings' });
+  await panel.getByRole('button', { name: /International Space Station/ }).nth(1).click();
+  const pass = page.getByTestId('next-pass');
+  const said = (await pass.locator('dd').textContent())!;
+  expect(said).toMatch(/Look/);
+  await navLink(page, 'Favorites').click();
+  await navLink(page, 'Globe').click();
+  await expect(pass.locator('dd')).toHaveText(said);
+
+  await navLink(page, 'Settings').click();
+  await page.getByRole('button', { name: /current location/i }).click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('spacewatch.place'))).toContain('51.51');
+  await navLink(page, 'Globe').click();
+  await expect(page.getByRole('region', { name: 'International Space Station' })).toBeVisible();
+  await expect(pass.locator('dd')).toHaveText(/Look|Not from/);
+  await expect(pass.locator('dd')).not.toHaveText(said);
+});
+
 test('sightings turn their group on, and ask for a location first', async ({ page, context }) => {
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ latitude: 35.53, longitude: -77.4 });

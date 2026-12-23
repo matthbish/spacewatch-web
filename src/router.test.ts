@@ -9,6 +9,9 @@ describe('parseRoute', () => {
     expect(parseRoute('#/settings')).toEqual({ name: 'settings' });
     expect(parseRoute('#/globe')).toEqual({ name: 'globe' });
     expect(parseRoute('#/globe/sky')).toEqual({ name: 'sky' });
+    expect(parseRoute(paths.findInSky(25544))).toEqual({ name: 'sky', find: 25544 });
+    expect(parseRoute('#/globe/sky/iss')).toEqual({ name: 'notFound' });
+    expect(parseRoute('#/globe/sky/1/2')).toEqual({ name: 'notFound' });
     expect(parseRoute('#/globe/other')).toEqual({ name: 'notFound' });
     expect(parseRoute('#/support')).toEqual({ name: 'support' });
     expect(parseRoute(paths.install)).toEqual({ name: 'settings', section: 'install' });

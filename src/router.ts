@@ -15,7 +15,7 @@ export type Route =
   | { name: 'settings'; section?: SettingsSection }
   | { name: 'support' }
   | { name: 'globe' }
-  | { name: 'sky' }
+  | { name: 'sky'; /** Catalog number of the satellite to look for. */ find?: number }
   | { name: 'launch'; id: string }
   | { name: 'entity'; type: FavoriteType; id: string; label: string }
   | { name: 'notFound' };
@@ -29,6 +29,7 @@ export function parseRoute(hash: string): Route {
   if (parts.length === 1 && (head === 'favorites' || head === 'settings' || head === 'support' || head === 'globe')) return { name: head };
   if (head === 'settings' && (a === 'install' || a === 'location') && parts.length === 2) return { name: 'settings', section: a };
   if (head === 'globe' && a === 'sky' && parts.length === 2) return { name: 'sky' };
+  if (head === 'globe' && a === 'sky' && /^\d+$/.test(b) && parts.length === 3) return { name: 'sky', find: Number(b) };
   if (head === 'launch' && a && parts.length === 2) return { name: 'launch', id: a };
   if (head === 'entity' && FAVORITE_TYPES.includes(a as FavoriteType) && a !== 'LAUNCH' && b && parts.length <= 4) {
     return { name: 'entity', type: a as FavoriteType, id: b, label: c ?? b };
@@ -41,6 +42,7 @@ export const paths = {
   favorites: '#/favorites',
   globe: '#/globe',
   sky: '#/globe/sky',
+  findInSky: (id: number) => `#/globe/sky/${id}`,
   settings: '#/settings',
   install: '#/settings/install',
   location: '#/settings/location',

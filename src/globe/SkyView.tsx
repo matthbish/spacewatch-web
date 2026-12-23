@@ -10,7 +10,7 @@ import { setPlace, showToast, useStore } from '../store';
 import type { Vec3 } from './math';
 import { type CoreData, loadCore, locate, toSatrec } from './orbits';
 import { allowMotion, allowedBefore, watchPose } from './orientation';
-import { isDark, isLit, sightingsByDay } from './passes';
+import { type VisiblePass, isDark, isLit, nextVisiblePass, sightingsByDay } from './passes';
 import { type Seen, dayName, isEasy, pair, shortName, targets } from './sightings';
 import {
   type Horizon, type Landmark, type Pose, declination, ease, elevationOf, fromAzimuth, guide, horizonAt, landmarks, place2d, sightTo, turned, viewOf,
@@ -25,6 +25,8 @@ const WHY: Record<State, string> = {
   daylight: 'Up there, but the sky is too bright',
 };
 const TRAIL_SECONDS = 90;
+/** Close enough to a pass to get into position for it. */
+const SOON_MS = 15 * 60_000;
 const INK = { line: 'rgb(200 210 235 / 0.35)', text: 'rgb(225 230 245 / 0.8)', moon: '#f1ead2', planet: '#e8cfa6', star: '#cfd8ef', trail: 'rgb(245 204 133 / 0.55)' };
 
 /** What's over the horizon right now, best first: what you can see, then stations, then the highest. */
@@ -40,7 +42,9 @@ function whatIsUp(recs: SatRec[], brilliant: boolean[], horizon: Horizon, now: n
     || Number(brilliant[b.index]) - Number(brilliant[a.index]) || b.elevation - a.elevation);
 }
 
-export function SkyView() {
+const describeNext = (p: VisiblePass, now: number) => `${dayName(p.start, now)} at ${formatClock(p.start)}, look ${compass(p.bearing)}.`;
+
+export function SkyView({ find }: { find?: number }) {
   const place = useStore((s) => s.place);
   const [core, setCore] = useState<CoreData | null>(null);
   const [offline, setOffline] = useState(false);
@@ -104,10 +108,10 @@ export function SkyView() {
       </MessageState>
     );
   }
-  return core ? <Overlay core={core} place={place} onMissing={() => setMissing(true)} /> : null;
+  return core ? <Overlay core={core} place={place} find={find} onMissing={() => setMissing(true)} /> : null;
 }
 
-function Overlay({ core, place, onMissing }: { core: CoreData; place: Place; onMissing: () => void }) {
+function Overlay({ core, place, find, onMissing }: { core: CoreData; place: Place; find?: number; onMissing: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -121,17 +125,25 @@ function Overlay({ core, place, onMissing }: { core: CoreData; place: Place; onM
   const [up, setUp] = useState<Up[]>([]);
   const upNow = useRef(up);
   upNow.current = up;
-  const [picked, setPicked] = useState<number | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [next, setNext] = useState<Seen | null>(null);
 
-  const { list, recs, horizon } = useMemo(() => {
+  const { list, wanted, recs, horizon } = useMemo(() => {
     const found = targets(core, Date.now());
-    return { list: found.targets, recs: found.targets.map((_, i) => toSatrec(found.elements, i)), horizon: horizonAt(place) };
-  }, [core, place]);
-  const focus = up.find((u) => u.index === picked) ?? up.find((u) => u.state === 'visible') ?? null;
+    return { list: found.targets, wanted: find === undefined ? -1 : found.elements.id.indexOf(find), recs: found.targets.map((_, i) => toSatrec(found.elements, i)), horizon: horizonAt(place) };
+  }, [core, place, find]);
+  const [picked, setPicked] = useState(wanted);
+  const pickedUp = up.find((u) => u.index === picked);
+  // Something asked for by name stays on the card while it's out of sight; a tapped label gives way to what's up.
+  const awaited = picked >= 0 && picked === wanted && !pickedUp;
+  const focus = awaited ? null : pickedUp ?? up.find((u) => u.state === 'visible') ?? null;
+  const [coming, setComing] = useState<VisiblePass | null | undefined>(undefined);
+  const inSight = pickedUp?.state === 'visible';
+  useEffect(() => { setComing(picked >= 0 && !inSight ? nextVisiblePass(recs[picked], place, Date.now()) : undefined); }, [picked, inSight, recs]);
   const focusNow = useRef(focus);
   focusNow.current = focus;
+  const awaitedNow = useRef<{ index: number; from: number } | null>(null);
+  awaitedNow.current = awaited && coming ? { index: picked, from: coming.start } : null;
 
   // The camera is let go whenever the page is out of sight, and asked for again on return.
   useEffect(() => {
@@ -181,8 +193,10 @@ function Overlay({ core, place, onMissing }: { core: CoreData; place: Place; onM
     const t = setInterval(look, 1_000);
     const h = setInterval(() => {
       const target = focusNow.current;
-      const at = target && locate(recs[target.index], Date.now());
-      setHint(at && pose.current ? guide(sightTo(at, horizon).direction, turned(pose.current, nudge.current)) ?? 'Right in front of you' : null);
+      const later = awaitedNow.current;
+      const soon = later && later.from - Date.now() < SOON_MS ? later : null;
+      const at = target ? locate(recs[target.index], Date.now()) : soon && locate(recs[soon.index], soon.from);
+      setHint(at && pose.current ? guide(sightTo(at, horizon).direction, turned(pose.current, nudge.current)) ?? (target ? 'Right in front of you' : 'It will appear in front of you') : null);
     }, 300);
     return () => { clearInterval(t); clearInterval(h); };
   }, [recs]);
@@ -300,12 +314,19 @@ function Overlay({ core, place, onMissing }: { core: CoreData; place: Place; onM
           <>
             <h2>{list[focus.index].name}</h2>
             <p>{[list[focus.index].kind, WHY[focus.state]].join(' · ')}</p>
+            {picked === focus.index && focus.state !== 'visible' && coming && <p>{describeNext(coming, now)}</p>}
             <p class="sky__guide"><Icon name="explore" />{hint}</p>
+          </>
+        ) : awaited ? (
+          <>
+            <h2>{list[picked].name}</h2>
+            <p>{coming ? describeNext(coming, now) : coming === null ? `Can't be seen from ${placeLabel(place)} in the next two weeks.` : "Hasn't risen yet"}</p>
+            {hint && <p class="sky__guide"><Icon name="explore" />{hint}</p>}
           </>
         ) : (
           <>
             <h2>Nothing to see right now</h2>
-            {next && <p>Next: {next.target.name}. {dayName(next.pass.start, now)} at {formatClock(next.pass.start)}, look {compass(next.pass.bearing)}.</p>}
+            {next && <p>Next: {next.target.name}. {describeNext(next.pass, now)}</p>}
           </>
         )}
         {aimed && seen > 1 && <p class="hint">{seen} visible from {placeLabel(place)} right now</p>}
