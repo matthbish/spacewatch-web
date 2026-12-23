@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import type { Launch } from './domain';
+import {
+  type Place, compass, distanceKm, explainNoCandidates, formatDistance, jellyfishCandidates, jellyfishVerdict,
+  sunElevation,
+} from './jellyfish';
+import { launch } from './test-fixtures';
+
+const CAPE = { padLat: 28.5618571, padLon: -80.577366 };
+const VANDENBERG = { padLat: 34.632, padLon: -120.611 };
+const ORLANDO: Place = { name: 'Orlando, FL', lat: 28.54, lon: -81.38 };
+const LA: Place = { name: 'Los Angeles, CA', lat: 34.05, lon: -118.24 };
+const WINTERVILLE: Place = { name: 'Winterville, NC', lat: 35.53, lon: -77.4 };
+const LONDON: Place = { name: 'London, United Kingdom', lat: 51.51, lon: -0.13 };
+
+const at = (utc: string, extra: Partial<Launch> = {}) => launch({ ...CAPE, net: Date.parse(utc), ...extra });
+
+describe('sun position', () => {
+  it('matches known sunrises and solstice noon', () => {
+    // Sunrise at the Cape in early May is about 6:36 AM EDT, with the disc's centre 0.83° down.
+    expect(Math.abs(sunElevation(28.56, -80.58, Date.parse('2022-05-06T10:36:00Z')) + 0.83)).toBeLessThan(1);
+    expect(sunElevation(23.44, 0, Date.parse('2024-06-20T12:02:00Z'))).toBeGreaterThan(89);
+  });
+});
+
+describe('launches that really made a jellyfish', () => {
+  const crew = { missionType: 'Human Exploration' };
+  const resupply = { missionType: 'Resupply' };
+  it.each<[string, string, Partial<Launch>, Place]>([
+    ['CRS-15', '2018-06-29T09:42:00Z', resupply, ORLANDO],
+    ['Crew-2', '2021-04-23T09:49:00Z', crew, ORLANDO],
+    ['Inspiration4', '2021-09-16T00:02:00Z', crew, ORLANDO],
+    ['Starlink 4-17', '2022-05-06T09:42:00Z', {}, ORLANDO],
+    ['MUOS-4', '2015-09-02T10:18:00Z', { orbitCode: 'GTO' }, ORLANDO],
+    ['Starlink 10-26', '2025-07-26T09:01:00Z', {}, ORLANDO],
+    ['CRS-35', '2026-10-13T10:33:00Z', resupply, ORLANDO],
+    ['Iridium 4', '2017-12-23T01:27:00Z', { ...VANDENBERG, orbitCode: 'PO' }, LA],
+    ['SAOCOM 1A', '2018-10-08T02:21:00Z', { ...VANDENBERG, orbitCode: 'SSO' }, LA],
+    ['Starlink, Feb 2025', '2025-02-11T02:09:00Z', VANDENBERG, LA],
+    ['Starlink, Apr 2026', '2026-04-23T03:23:00Z', VANDENBERG, LA],
+  ])('%s', (_, utc, extra, place) => {
+    expect(jellyfishVerdict(at(utc, extra), place)).toMatchObject({ visible: true });
+  });
+});
+
+describe('launches that could not', () => {
+  it.each<[string, string, Partial<Launch>, Place, string]>([
+    ['midday', '2026-03-04T17:00:00Z', {}, ORLANDO, 'DAYLIGHT'],
+    ['the middle of a winter night', '2026-01-15T05:00:00Z', {}, ORLANDO, 'TOO_DARK'],
+    ['twilight, but an ocean away', '2022-05-06T09:42:00Z', {}, LONDON, 'TOO_FAR'],
+    ['only a date known', '2026-03-04T00:00:00Z', { netPrecision: 'DAY', netIsPrecise: false }, ORLANDO, 'NO_TIME'],
+    ['a suborbital hop', '2022-05-06T09:42:00Z', { orbitCode: 'Sub' }, ORLANDO, 'SUBORBITAL'],
+    ['an unknown pad position', '2022-05-06T09:42:00Z', { padLat: null }, ORLANDO, 'NO_SITE'],
+  ])('%s', (_, utc, extra, place, reason) => {
+    expect(jellyfishVerdict(at(utc, extra), place)).toMatchObject({ visible: false, reason });
+  });
+});
+
+describe('what to tell the viewer', () => {
+  it('says when and where to look, up the coast from the pad', () => {
+    const l = at('2022-05-06T09:42:00Z', { missionType: 'Resupply' });
+    const v = jellyfishVerdict(l, WINTERVILLE);
+    if (!v.visible) throw new Error('expected a sighting');
+    expect(v.sighting.start).toBeGreaterThan(l.net + 120_000);
+    expect(v.sighting.end).toBeLessThan(l.net + 600_000);
+    expect(['south', 'southeast']).toContain(compass(v.sighting.bearing));
+    expect(v.sighting.distanceKm).toBeCloseTo(distanceKm(35.53, -77.4, CAPE.padLat, CAPE.padLon), 5);
+  });
+
+  it('is less sure when the time is approximate', () => {
+    const exact = jellyfishVerdict(at('2021-04-23T09:49:00Z', { missionType: 'Human Exploration' }), ORLANDO);
+    const rough = jellyfishVerdict(at('2021-04-23T09:49:00Z', { missionType: 'Human Exploration', netPrecision: 'HR', netIsPrecise: false }), ORLANDO);
+    expect(exact).toMatchObject({ sighting: { chance: 'LIKELY' } });
+    expect(rough).toMatchObject({ sighting: { chance: 'POSSIBLE' } });
+  });
+
+  it('re-evaluates when the viewer moves', () => {
+    const l = at('2022-05-06T09:42:00Z');
+    expect(jellyfishVerdict(l, ORLANDO).visible).toBe(true);
+    expect(jellyfishVerdict(l, LONDON).visible).toBe(false);
+  });
+});
+
+describe('candidate list', () => {
+  const now = Date.parse('2022-05-06T00:00:00Z');
+  const twilight = at('2022-05-06T09:42:00Z', { id: 'twilight' });
+  const midday = at('2022-05-06T17:00:00Z', { id: 'midday' });
+
+  it('keeps upcoming sightings only, and nothing without a place', () => {
+    expect(jellyfishCandidates([midday, twilight], ORLANDO, now).map((l) => l.id)).toEqual(['twilight']);
+    expect(jellyfishCandidates([twilight], null, now)).toEqual([]);
+    expect(jellyfishCandidates([twilight], ORLANDO, twilight.net + 1)).toEqual([]);
+  });
+
+  it('explains an empty list using the place', () => {
+    expect(explainNoCandidates([twilight, midday], LONDON, now)).toMatch(/^Every upcoming launch is too far from London, United Kingdom to see\. The closest is 4,\d+0 miles away\.$/);
+    const date = at('2022-05-08T00:00:00Z', { netPrecision: 'DAY', netIsPrecise: false });
+    expect(explainNoCandidates([midday, date], ORLANDO, now)).toBe(
+      'None of the next 2 launches should make one you can see from Orlando, FL: 1 in daylight and 1 without a set time yet.');
+    expect(explainNoCandidates([], ORLANDO, now)).toMatch(/no upcoming launches/);
+  });
+
+  it('formats distance in the local unit', () => {
+    expect(formatDistance(800)).toBe('500 miles');
+  });
+});

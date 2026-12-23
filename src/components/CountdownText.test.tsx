@@ -27,3 +27,8 @@ it('shows the passed label for a finished launch', () => {
   render(<CountdownText net={Date.now() + 60_000} passed passedLabel="Done" />);
   expect(screen.getByTestId('countdown').textContent).toBe('Done');
 });
+
+it('says the time is not set instead of ticking toward a guess', () => {
+  render(<CountdownText net={Date.now() + 5_000_000} passed={false} timeKnown={false} />);
+  expect(screen.getByTestId('countdown').textContent).toBe('Time not set');
+});

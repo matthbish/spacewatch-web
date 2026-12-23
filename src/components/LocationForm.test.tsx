@@ -1,0 +1,55 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { getState, reloadFromStorage, setPlace } from '../store';
+import { LocationForm } from './LocationForm';
+
+const result = { lat: '35.5282267', lon: '-77.4022447', address: { town: 'Winterville', state: 'North Carolina', 'ISO3166-2-lvl4': 'US-NC', country: 'United States' } };
+const respond = (body: unknown, status = 200) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status })));
+
+function search(text: string) {
+  fireEvent.input(screen.getByLabelText(/City, ZIP code/), { target: { value: text } });
+  fireEvent.submit(screen.getByTestId('location-form'));
+}
+
+beforeEach(() => reloadFromStorage());
+afterEach(() => vi.unstubAllGlobals());
+
+it('looks a place up only on submit, then saves it rounded', async () => {
+  respond([result]);
+  render(<LocationForm />);
+  fireEvent.input(screen.getByLabelText(/City, ZIP code/), { target: { value: 'Winterville NC' } });
+  expect(fetch).not.toHaveBeenCalled();
+  search('Winterville NC');
+  await waitFor(() => expect(getState().place).toEqual({ name: 'Winterville, NC', lat: 35.53, lon: -77.4 }));
+  expect(vi.mocked(fetch).mock.calls[0][0]).toContain('q=Winterville%20NC');
+  expect(screen.getByTestId('saved-place').textContent).toContain('Winterville, NC');
+});
+
+it.each([
+  ['no match', [], 200, /Couldn't find that place/],
+  ['a server error', {}, 503, /Couldn't look that up/],
+])('explains %s and keeps the old place', async (_, body, status, message) => {
+  respond(body, status);
+  render(<LocationForm />);
+  search('zzz');
+  expect((await screen.findByRole('alert')).textContent).toMatch(message);
+  expect(getState().place).toBeNull();
+});
+
+it('uses the device location without sending it anywhere', async () => {
+  respond([]);
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
+    geolocation: { getCurrentPosition: (ok: PositionCallback) => ok({ coords: { latitude: 28.5383, longitude: -81.3792 } } as GeolocationPosition) },
+  }));
+  render(<LocationForm />);
+  fireEvent.click(screen.getByRole('button', { name: 'Use my current location' }));
+  await waitFor(() => expect(getState().place).toEqual({ name: 'your location', lat: 28.54, lon: -81.38 }));
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('removes a saved place', () => {
+  setPlace({ name: 'Orlando, FL', lat: 28.54, lon: -81.38 });
+  render(<LocationForm />);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  expect(getState().place).toBeNull();
+});

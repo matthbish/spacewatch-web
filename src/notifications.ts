@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
-import { type Favorite, type Launch, isFinal, isTracked, launchMatchesEntity } from './domain';
+import { type Favorite, type Launch, formatClock, hasClockTime, isFinal, isTracked, launchMatchesEntity } from './domain';
+import { type Place, type Sighting, compass, sightingFor } from './jellyfish';
 import { type Settings, type State, getState, subscribe } from './store';
 
 export type NotificationPermissionState = 'unsupported' | 'default' | 'granted' | 'denied';
@@ -8,6 +9,15 @@ export const LEADS = [
   { id: 'H24', ms: 24 * 3_600_000, title: 'Launching in 24 hours', setting: 'notify24h' },
   { id: 'H1', ms: 3_600_000, title: 'Launching in 1 hour', setting: 'notify1h' },
 ] as const;
+
+/** A jellyfish is over in minutes, so it also gets a nudge with just enough time to get outside. */
+const JELLYFISH_LEADS = [
+  { id: 'H24', ms: 24 * 3_600_000, title: 'Possible jellyfish in 24 hours', setting: 'notify24h' },
+  { id: 'H1', ms: 3_600_000, title: 'Possible jellyfish in 1 hour', setting: 'notify1h' },
+  { id: 'M15', ms: 15 * 60_000, title: 'Possible jellyfish in 15 minutes', setting: 'notifyJellyfish' },
+] as const;
+
+export const lookText = (s: Sighting) => `Look ${compass(s.bearing)} around ${formatClock(s.start)}`;
 
 /**
  * How late a reminder may still fire. Browsers can't wake a closed site on a schedule (the
@@ -72,11 +82,11 @@ export function usePermission(): NotificationPermissionState {
   return permission;
 }
 
-export async function showNotification(title: string, launch: Launch) {
+export async function showNotification(title: string, launch: Launch, sighting: Sighting | null = null) {
   if (getPermission() !== 'granted') return;
   const url = `${import.meta.env.BASE_URL}#/launch/${encodeURIComponent(launch.id)}`;
   const options: NotificationOptions = {
-    body: [launch.missionName, launch.rocketName].filter(Boolean).join(' · '),
+    body: [sighting && lookText(sighting), launch.missionName, launch.rocketName].filter(Boolean).join(' · '),
     icon: `${import.meta.env.BASE_URL}icons/icon-192.png`,
     badge: `${import.meta.env.BASE_URL}icons/favicon-64.png`,
     tag: `${launch.id}:${title}`,
@@ -89,21 +99,24 @@ export async function showNotification(title: string, launch: Launch) {
   n.onclick = () => { window.focus(); location.href = url; };
 }
 
-export interface DueReminder { key: string; launch: Launch; title: string }
+export interface DueReminder { key: string; launch: Launch; title: string; sighting: Sighting | null }
 
 /** Pure: which reminders should fire right now, given what has already been sent. */
 export function dueReminders(
   launches: Launch[], favorites: Favorite[], settings: Settings, now: number, sent: Set<string>,
+  place: Place | null = null,
 ): DueReminder[] {
   if (!settings.notificationsEnabled) return [];
   return launches
-    .filter((l) => !isFinal(l.status) && l.net > now && isTracked(l, favorites))
-    .flatMap((launch) => LEADS
+    .filter((l) => !isFinal(l.status) && l.net > now && hasClockTime(l))
+    .map((launch) => ({ launch, sighting: settings.notifyJellyfish ? sightingFor(launch, place) : null }))
+    .filter(({ launch, sighting }) => sighting || isTracked(launch, favorites))
+    .flatMap(({ launch, sighting }) => (sighting ? JELLYFISH_LEADS : LEADS)
       .filter((lead) => settings[lead.setting])
       .map((lead) => ({ lead, dueAt: launch.net - lead.ms }))
       .filter(({ dueAt }) => dueAt <= now && now - dueAt <= REMINDER_GRACE_MS)
       // Keyed by net time too, so a rescheduled launch gets a fresh reminder.
-      .map(({ lead }) => ({ key: `${launch.id}:${lead.id}:${launch.net}`, launch, title: lead.title }))
+      .map(({ lead }) => ({ key: `${launch.id}:${lead.id}:${launch.net}`, launch, title: lead.title, sighting }))
       .filter((r) => !sent.has(r.key)));
 }
 
@@ -131,7 +144,7 @@ export function checkReminders(s: State = getState(), now = Date.now()) {
   if (getPermission() !== 'granted') return;
   // Shared through localStorage so two open tabs never both fire the same reminder.
   const sent = readSent();
-  const due = dueReminders(s.launches, s.favorites, s.settings, now, new Set(sent.keys()));
+  const due = dueReminders(s.launches, s.favorites, s.settings, now, new Set(sent.keys()), s.place);
   if (!due.length) return;
   due.forEach((r) => sent.set(r.key, now));
   const weekAgo = now - 7 * 86_400_000;
@@ -140,7 +153,7 @@ export function checkReminders(s: State = getState(), now = Date.now()) {
   } catch {
     // Storage blocked: worst case a reminder could repeat in another tab.
   }
-  due.forEach((r) => void showNotification(r.title, r.launch));
+  due.forEach((r) => void showNotification(r.title, r.launch, r.sighting));
 }
 
 export function startReminderLoop() {

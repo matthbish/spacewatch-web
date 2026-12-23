@@ -1,8 +1,10 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
+import { LocationForm } from '../components/LocationForm';
 import { PageHeader } from '../components/PageHeader';
-import { APP_VERSION, CACHE_TTL_HOURS, REPO_URL } from '../config';
+import { APP_VERSION, CACHE_TTL_HOURS, NEAR_LAUNCH_TTL_HOURS, REPO_URL } from '../config';
 import { formatLastUpdated } from '../domain';
+import type { SettingsSection } from '../router';
 import { INSTALL_STEPS, installPlatform, promptInstall } from '../install';
 import { needsHomeScreenInstall, requestPermission, usePermission } from '../notifications';
 import { type Settings, type ThemeMode, refreshNow, updateSettings, useStore } from '../store';
@@ -107,17 +109,17 @@ function InstallSection() {
 
 const THEMES: [ThemeMode, string][] = [['SYSTEM', 'System'], ['LIGHT', 'Light'], ['DARK', 'Dark']];
 
-export function SettingsScreen({ section }: { section?: 'install' }) {
+export function SettingsScreen({ section }: { section?: SettingsSection }) {
   const settings = useStore((s) => s.settings);
   const lastRefresh = useStore((s) => s.lastRefresh);
   const refreshing = useStore((s) => s.refreshing || s.manualRefreshing);
   const set = (patch: Partial<Settings>) => updateSettings(patch);
 
-  // Arriving from an "Install app" link: bring that section into view and focus it. Runs after
+  // Arriving from an "Install app" or "Set location" link: bring that section into view and focus it. Runs after
   // the app shell's own scroll/focus handling for the route, so it wins.
   useEffect(() => {
-    if (section !== 'install') return;
-    const heading = document.getElementById('settings-install-app');
+    if (!section) return;
+    const heading = document.getElementById(section === 'install' ? 'settings-install-app' : 'settings-your-location');
     heading?.scrollIntoView({ block: 'start' });
     heading?.focus({ preventScroll: true });
   }, [section]);
@@ -150,12 +152,28 @@ export function SettingsScreen({ section }: { section?: 'install' }) {
                 checked={settings.notifyNewFavoriteMatches}
                 onChange={(v) => set({ notifyNewFavoriteMatches: v })}
               />
+              <Toggle
+                nested
+                id="notify-jellyfish"
+                title="Jellyfish candidates"
+                subtitle="Notify before launches that may light up the sky where you are, and again 15 minutes ahead"
+                checked={settings.notifyJellyfish}
+                onChange={(v) => set({ notifyJellyfish: v })}
+              />
               <p class="hint" data-testid="notification-limitation">
                 Browsers only deliver SpaceWatch reminders while it's open in a tab or running as an installed
                 app — websites can't schedule notifications while fully closed.
               </p>
             </>
           )}
+        </Section>
+
+        <Section title="Your location">
+          <p class="setting-copy">
+            Used to work out which launches could make a jellyfish you can see: a glowing plume, lit by the sun
+            while your sky is still dark.
+          </p>
+          <LocationForm />
         </Section>
 
         <Section title="Appearance">
@@ -184,7 +202,7 @@ export function SettingsScreen({ section }: { section?: 'install' }) {
               {refreshing ? 'Refreshing…' : 'Refresh'}
             </button>
           </div>
-          <p class="hint">Cached data is refreshed automatically every {CACHE_TTL_HOURS} hours.</p>
+          <p class="hint">Cached data is refreshed automatically every {CACHE_TTL_HOURS} hours, or every {NEAR_LAUNCH_TTL_HOURS} when a launch is less than a day away.</p>
         </Section>
 
         <Section title="About">
@@ -201,10 +219,11 @@ export function SettingsScreen({ section }: { section?: 'install' }) {
           </dl>
           <h3 class="about__privacy-title">Privacy</h3>
           <p class="hint">
-            SpaceWatch stores everything — favorites, settings, and cached launches — locally in your browser on this
+            SpaceWatch stores everything — favorites, settings, your location, and cached launches — locally in your browser on this
             device. It does not collect personal information, does not use analytics or tracking, and does not require
             an account. The only network requests it makes are to fetch public launch schedule data and launch photos
-            from The Space Devs.
+            from The Space Devs and, only when you type a place and tap Find, to look that place up with OpenStreetMap.
+            Your saved location is rounded to about a kilometer.
           </p>
         </Section>
       </div>

@@ -5,6 +5,15 @@
 export const CACHE_TTL_HOURS = 24;
 
 /**
+ * The shorter TTL once a launch is under a day out: that's when times slip by minutes or hours, and
+ * a jellyfish depends on them. Still a fraction of the API's 15 anonymous requests an hour.
+ */
+export const NEAR_LAUNCH_TTL_HOURS = 3;
+
+/** How long automatic refreshes hold off after one failed, so a rate limit isn't made worse. */
+export const RETRY_AFTER_FAILURE_MINUTES = 10;
+
+/**
  * How long a launch stays cached after it drops out of the API's "upcoming" response, so
  * recently-launched entries survive for the "recent launches" toggle. Comfortably wider than
  * that feature's own 72h grace period so an infrequent refresh cadence doesn't race it away.
@@ -12,6 +21,12 @@ export const CACHE_TTL_HOURS = 24;
 export const LAUNCH_HISTORY_RETENTION_HOURS = 24 * 7;
 
 export const API_URL = 'https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=30&mode=detailed';
+
+/**
+ * OpenStreetMap's geocoder. Its policy rules out search-as-you-type and more than one request a
+ * second, so it's only called when someone submits the location form.
+ */
+export const GEOCODE_URL = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&q=';
 
 /**
  * The Support page's donation options, in display order. Provider-agnostic: each is just a label,

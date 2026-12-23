@@ -1,9 +1,11 @@
 import { FavoriteButton } from '../components/FavoriteButton';
+import { JellyfishCandidates } from '../components/JellyfishCandidates';
 import { LaunchCard } from '../components/LaunchCard';
 import { MessageState } from '../components/MessageState';
 import { PageHeader } from '../components/PageHeader';
 import { type Favorite, type FavoriteType, byNet } from '../domain';
 import { Icon, type IconName } from '../icons';
+import { sightingFor } from '../jellyfish';
 import { paths } from '../router';
 import { setFavorite, useNow, useStore } from '../store';
 
@@ -39,6 +41,7 @@ export function FavoritesScreen() {
   return (
     <>
       <PageHeader title="Favorites" center />
+      <JellyfishCandidates state={s} now={now} />
       {launches.length === 0 && sections.length === 0 ? (
         <MessageState icon="star" title="No favorites yet" body="Favorite a launch, rocket, provider, launch site, or region to keep track of it here." />
       ) : (
@@ -48,7 +51,7 @@ export function FavoritesScreen() {
               <h2 class="section-label" id="fav-LAUNCH">Launches</h2>
               <div class="launch-grid">
                 {launches.map((launch) => (
-                  <LaunchCard key={launch.id} launch={launch} now={now} isFavorite
+                  <LaunchCard key={launch.id} launch={launch} now={now} sighting={sightingFor(launch, s.place)} isFavorite
                     onToggleFavorite={() => setFavorite('LAUNCH', launch.id, launch.missionName, false)} />
                 ))}
               </div>

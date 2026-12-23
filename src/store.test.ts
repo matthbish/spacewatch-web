@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS, MANUAL_REFRESH_MIN_MS, TTL_MS, getState, isCacheStale, isFavorite, refresh, refreshNow,
-  reloadFromStorage, setFavorite, setNewLaunchHandler, setState, updateSettings,
+  reloadFromStorage, setFavorite, setNewLaunchHandler, setPlace, setState, updateSettings,
 } from './store';
 import { HOUR, launch, launchDto } from './test-fixtures';
 
@@ -149,6 +149,49 @@ describe('refresh', () => {
     mockFetch(() => ok({ results: [launchDto(), launchDto({ id: 'l2' })] }));
     await refresh(true);
     expect(handler).toHaveBeenCalledWith([expect.objectContaining({ id: 'l2' })]);
+  });
+});
+
+describe('automatic refresh pacing', () => {
+  const cached = (net: number, ageMs: number, status: 'GO' = 'GO') =>
+    setState({ launches: [launch({ net, status })], lastRefresh: Date.now() - ageMs });
+
+  it('checks more often when a launch is under a day away', async () => {
+    const fetch = mockFetch(() => ok({ results: [] }));
+    cached(Date.now() + 10 * HOUR, 2 * HOUR);
+    await refresh();
+    expect(fetch).not.toHaveBeenCalled();
+    cached(Date.now() + 10 * HOUR, 4 * HOUR);
+    await refresh();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask again within minutes while a result is pending', async () => {
+    const fetch = mockFetch(() => ok({ results: [] }));
+    cached(Date.now() - HOUR, 60_000);
+    await refresh();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('holds off after a failure without hiding it, but a tap still retries', async () => {
+    const fetch = mockFetch(() => Promise.resolve(new Response('', { status: 429 })));
+    cached(Date.now() + 48 * HOUR, 30 * HOUR);
+    await refresh();
+    expect(await refresh()).toEqual({ kind: 'failed', reason: 'RATE_LIMITED' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await refresh(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('saved place', () => {
+  it('survives a reload and ignores a corrupt value', () => {
+    setPlace({ name: 'Orlando, FL', lat: 28.54, lon: -81.38 });
+    reloadFromStorage();
+    expect(getState().place?.name).toBe('Orlando, FL');
+    localStorage.setItem('spacewatch.place', '{"name":"x"}');
+    reloadFromStorage();
+    expect(getState().place).toBeNull();
   });
 });
 

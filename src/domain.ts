@@ -33,7 +33,12 @@ export interface Launch {
   status: LaunchStatus;
   /** Epoch millis. */
   net: number;
+  /** The clock time is firm to the minute. */
   netIsPrecise: boolean;
+  /** Launch Library's precision code (SEC, MIN, HR, DAY, M, Q1 …); null when it sent none. */
+  netPrecision: string | null;
+  windowStart: number | null;
+  windowEnd: number | null;
   rocketId: string | null;
   rocketName: string | null;
   providerId: string | null;
@@ -41,9 +46,20 @@ export interface Launch {
   padName: string | null;
   locationName: string | null;
   countryCode: string | null;
+  padLat: number | null;
+  padLon: number | null;
+  orbitName: string | null;
+  orbitCode: string | null;
+  /** Percent chance of acceptable weather, usually only published for US East Coast launches. */
+  weatherGoPercent: number | null;
+  weatherConcerns: string | null;
+  /** Where the booster is headed, e.g. "Of Course I Still Love You (ASDS)". */
+  boosterLanding: string | null;
+  latestUpdate: { text: string; at: number } | null;
   missionDescription: string | null;
   missionType: string | null;
   webcastUrl: string | null;
+  webcastLive: boolean;
   imageUrl: string | null;
   /** Who took/owns the photo, when the API knows. */
   imageCredit: string | null;
@@ -91,8 +107,17 @@ export function formatCountdown(remainingMs: number): string {
   return `T− ${m}m ${s}s`;
 }
 
-export const hasPassed = (launch: Launch, now: number) => isFinal(launch.status) || launch.net <= now;
-export const isSoon = (launch: Launch, now: number) => !hasPassed(launch, now) && launch.net - now <= 24 * HOUR;
+const CLOCK_PRECISIONS = new Set(['SEC', 'MIN', 'HR']);
+
+/** False when only a day, month, or quarter is known, so a countdown would be made up. */
+export const hasClockTime = (launch: Launch) => !launch.netPrecision || CLOCK_PRECISIONS.has(launch.netPrecision);
+
+/** A date-only launch is stamped 00:00 UTC, so it hasn't been missed until its day or week is over. */
+const netDeadline = (launch: Launch) =>
+  hasClockTime(launch) ? launch.net : launch.net + (launch.netPrecision === 'WK' ? 7 : 1) * 24 * HOUR;
+
+export const hasPassed = (launch: Launch, now: number) => isFinal(launch.status) || netDeadline(launch) <= now;
+export const isSoon = (launch: Launch, now: number) => !hasPassed(launch, now) && hasClockTime(launch) && launch.net - now <= 24 * HOUR;
 
 // Only the countries that actually host orbital launch sites today; an unlisted code still
 // works, it just displays as the raw ISO code.
@@ -139,14 +164,14 @@ export const byNet = (a: Launch, b: Launch) => a.net - b.net;
  * specifically "the next things launching", so those are filtered out here.
  */
 export const upcomingOnly = (launches: Launch[], now: number) =>
-  launches.filter((l) => !isFinal(l.status) && l.net > now).sort(byNet);
+  launches.filter((l) => !hasPassed(l, now)).sort(byNet);
 
 /**
  * Launches from the last [graceMs], most recent first. When nothing falls inside the window, the
  * single most recent past launch is returned instead of nothing.
  */
 export function recentlyLaunched(launches: Launch[], now: number, graceMs = 72 * HOUR): Launch[] {
-  const past = launches.filter((l) => l.net <= now);
+  const past = launches.filter((l) => l.net <= now && hasPassed(l, now));
   const within = past.filter((l) => now - l.net <= graceMs).sort((a, b) => b.net - a.net);
   if (within.length) return within;
   const latest = past.reduce<Launch | null>((best, l) => (!best || l.net > best.net ? l : best), null);
@@ -173,7 +198,32 @@ export function mergeLaunches(cached: Launch[], fetched: Launch[], now: number):
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : null);
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
+const num = (v: unknown): number | null => {
+  const n = typeof v === 'string' && v.trim() ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+};
+const time = (v: unknown): number | null => num(Date.parse(str(v) ?? ''));
+const objects = (v: unknown): Obj[] => (Array.isArray(v) ? v.map(obj).filter((o): o is Obj => !!o) : []);
 const idStr = (v: unknown): string | null => (typeof v === 'number' || typeof v === 'string' ? String(v) : null);
+
+function mapBoosterLanding(rocket: Obj | null): string | null {
+  const places = objects(rocket?.launcher_stage).flatMap((stage) => {
+    const landing = obj(stage.landing);
+    if (!landing || landing.attempt === false) return [];
+    const type = str(obj(landing.type)?.abbrev);
+    const place = str(obj(landing.landing_location)?.name) ?? str(obj(landing.type)?.name);
+    return place ? [type && type !== place ? `${place} (${type})` : place] : [];
+  });
+  return [...new Set(places)].join(', ') || null;
+}
+
+function mapLatestUpdate(raw: unknown): Launch['latestUpdate'] {
+  return objects(raw).reduce<Launch['latestUpdate']>((latest, u) => {
+    const text = str(u.comment);
+    const at = time(u.created_on);
+    return text && at !== null && (!latest || at > latest.at) ? { text, at } : latest;
+  }, null);
+}
 
 /**
  * Maps one raw Launch Library 2 result. Every field is optional so an upstream schema change
@@ -188,12 +238,14 @@ export function mapLaunchDto(raw: unknown): Launch | null {
   const provider = obj(dto.launch_service_provider);
   const pad = obj(dto.pad);
   const location = obj(pad?.location);
-  const precision = str(obj(dto.net_precision)?.abbrev);
+  const precision = str(obj(dto.net_precision)?.abbrev)?.toUpperCase() ?? null;
+  const orbit = obj(mission?.orbit);
   const parsedNet = Date.parse(str(dto.net) ?? '');
   // 2.3.0 renamed vidURLs to vid_urls and moved country_code under country; both spellings are
   // read so a cache or response in either shape maps the same way.
   const rawVideos = dto.vid_urls ?? dto.vidURLs;
-  const videos = Array.isArray(rawVideos) ? rawVideos.map(obj).filter((v): v is Obj => !!v && !!str(v.url)) : [];
+  const launchVideos = objects(rawVideos).filter((v) => !!str(v.url));
+  const videos = launchVideos.length ? launchVideos : objects(mission?.vid_urls).filter((v) => !!str(v.url));
   const image = obj(dto.image);
   const license = str(obj(image?.license)?.name);
   const bestVideo = videos.reduce<Obj | null>(
@@ -205,7 +257,10 @@ export function mapLaunchDto(raw: unknown): Launch | null {
     missionName: str(mission?.name) ?? str(dto.name) ?? 'Untitled mission',
     status: statusFromAbbrev(str(obj(dto.status)?.abbrev)),
     net: Number.isNaN(parsedNet) ? 0 : parsedNet,
-    netIsPrecise: precision ? precision.toLowerCase() === 'accurate' : true,
+    netIsPrecise: precision ? precision === 'SEC' || precision === 'MIN' : true,
+    netPrecision: precision,
+    windowStart: time(dto.window_start),
+    windowEnd: time(dto.window_end),
     // rocket.configuration.id is the reusable rocket type ("Falcon 9 Block 5") shared across
     // launches — that's what "all launches for this rocket" means, not rocket.id (one booster).
     rocketId: idStr(config?.id),
@@ -215,9 +270,18 @@ export function mapLaunchDto(raw: unknown): Launch | null {
     padName: str(pad?.name),
     locationName: str(location?.name),
     countryCode: str(obj(location?.country)?.alpha_3_code) ?? str(location?.country_code),
+    padLat: num(pad?.latitude),
+    padLon: num(pad?.longitude),
+    orbitName: str(orbit?.name)?.toLowerCase() === 'unknown' ? null : str(orbit?.name),
+    orbitCode: str(orbit?.abbrev),
+    weatherGoPercent: num(dto.probability),
+    weatherConcerns: str(dto.weather_concerns),
+    boosterLanding: mapBoosterLanding(obj(dto.rocket)),
+    latestUpdate: mapLatestUpdate(dto.updates),
     missionDescription: str(mission?.description),
     missionType: str(mission?.type),
     webcastUrl: bestVideo ? str(bestVideo.url) : null,
+    webcastLive: dto.webcast_live === true,
     imageUrl: str(image?.image_url) ?? str(dto.image),
     imageCredit: str(image?.credit),
     imageLicense: license && license.toLowerCase() !== 'unknown' ? license : null,
@@ -240,6 +304,30 @@ export const formatLaunchDateTime = (ms: number) =>
 /** "Sep 20, 2:30 PM" — the tighter form for cards. */
 export const formatLaunchDateTimeCompact = (ms: number) =>
   new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(ms);
+
+/**
+ * The launch date at the precision it's actually known. Coarse dates are read in UTC because
+ * that's how the API stamps them; converted to a US time zone, "Dec 26" would show as Dec 25.
+ */
+export function formatNet(launch: Launch, compact = false): string {
+  const { net, netPrecision: p } = launch;
+  const utc = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC' }).format(net);
+  const exact = compact ? formatLaunchDateTimeCompact(net) : formatLaunchDateTime(net);
+  if (hasClockTime(launch)) return p === 'HR' ? `Around ${exact}` : exact;
+  const day = utc(compact ? { month: 'short', day: 'numeric' } : { dateStyle: 'medium' });
+  if (p === 'AM') return `${day}, morning at the site`;
+  if (p === 'PM') return `${day}, afternoon at the site`;
+  if (p === 'WK') return `Week of ${day}`;
+  if (p === 'M') return utc({ month: 'long', year: 'numeric' });
+  if (p && /^[QH]\d$/.test(p)) return `${p} ${utc({ year: 'numeric' })}`;
+  if (p === 'Y') return utc({ year: 'numeric' });
+  if (p === 'FY') return `Fiscal year ${utc({ year: 'numeric' })}`;
+  if (p === 'DEC') return `${Math.floor(new Date(net).getUTCFullYear() / 10) * 10}s`;
+  return day;
+}
+
+export const formatClock = (ms: number) =>
+  new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(ms);
 
 /** "September 14 at 3:42 PM", matching the offline/stale banner copy. */
 export const formatLastUpdated = (ms: number) =>

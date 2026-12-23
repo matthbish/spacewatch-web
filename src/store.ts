@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'preact/hooks';
-import { API_URL, CACHE_TTL_HOURS } from './config';
+import { API_URL, CACHE_TTL_HOURS, NEAR_LAUNCH_TTL_HOURS, RETRY_AFTER_FAILURE_MINUTES } from './config';
 import {
   type Favorite, type FavoriteType, type Launch, type RefreshResult,
-  favoriteKey, isFinal, mapLaunchesResponse, mergeLaunches,
+  favoriteKey, hasPassed, isFinal, isSoon, mapLaunchesResponse, mergeLaunches,
 } from './domain';
+import type { Place } from './jellyfish';
 
 export type ThemeMode = 'SYSTEM' | 'LIGHT' | 'DARK';
 
@@ -14,6 +15,8 @@ export interface Settings {
   notify1h: boolean;
   /** Notify when a new launch appears for a favorited rocket/provider/site/region. */
   notifyNewFavoriteMatches: boolean;
+  /** Remind about launches that may make a jellyfish visible from the saved location. */
+  notifyJellyfish: boolean;
   /** Show the quiet "Install app" link at the bottom of pages until the app is installed. */
   suggestInstall: boolean;
 }
@@ -24,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notify24h: true,
   notify1h: true,
   notifyNewFavoriteMatches: true,
+  notifyJellyfish: true,
   suggestInstall: true,
 };
 
@@ -32,6 +36,8 @@ export interface State {
   lastRefresh: number | null;
   favorites: Favorite[];
   settings: Settings;
+  /** Where the user watches from; only ever stored on this device. */
+  place: Place | null;
   online: boolean;
   refreshing: boolean;
   /** A user-requested refresh (button) is in progress, including its minimum feedback time. */
@@ -51,6 +57,7 @@ const PERSISTED = {
   lastRefresh: 'spacewatch.lastRefresh',
   favorites: 'spacewatch.favorites',
   settings: 'spacewatch.settings',
+  place: 'spacewatch.place',
 } as const;
 type PersistedKey = keyof typeof PERSISTED;
 
@@ -65,17 +72,23 @@ function read<T>(key: string, valid: (v: unknown) => boolean, fallback: T): T {
   }
 }
 
+function isPlace(v: unknown): boolean {
+  const p = v as Place | null;
+  return !!p && typeof p.name === 'string' && Number.isFinite(p.lat) && Number.isFinite(p.lon);
+}
+
 function loadPersisted(): Pick<State, PersistedKey> {
   const settings = read<Partial<Settings>>(PERSISTED.settings, (v) => !!v && typeof v === 'object', {});
   const launches = read<Launch[]>(PERSISTED.launches, Array.isArray, []);
-  // A cache saved before launch photos existed is still shown, but counts as never refreshed so
-  // the next load fetches photos instead of waiting out the TTL.
-  const predatesImages = launches.some((l) => !('imageUrl' in l));
+  // A cache saved by an older version is still shown, but counts as never refreshed so the next
+  // load fetches the fields it lacks instead of waiting out the TTL.
+  const outdated = launches.some((l) => !('imageUrl' in l) || !('padLat' in l));
   return {
     launches,
-    lastRefresh: predatesImages ? null : read(PERSISTED.lastRefresh, (v) => typeof v === 'number', null),
+    lastRefresh: outdated ? null : read(PERSISTED.lastRefresh, (v) => typeof v === 'number', null),
     favorites: read(PERSISTED.favorites, Array.isArray, []),
     settings: { ...DEFAULT_SETTINGS, ...settings },
+    place: read<Place | null>(PERSISTED.place, isPlace, null),
   };
 }
 
@@ -139,6 +152,8 @@ export function setFavorite(type: FavoriteType, refId: string, displayName: stri
   setState({ favorites: favorite ? [...others, { type, refId, displayName, savedAt: Date.now() }] : others });
 }
 
+export const setPlace = (place: Place | null) => setState({ place });
+
 export function updateSettings(patch: Partial<Settings>) {
   setState({ settings: { ...state.settings, ...patch } });
 }
@@ -159,6 +174,7 @@ type NewLaunchHandler = (newLaunches: Launch[]) => void;
 let onNewLaunches: NewLaunchHandler = () => {};
 export const setNewLaunchHandler = (handler: NewLaunchHandler) => { onNewLaunches = handler; };
 
+let lastFailure = 0;
 let inFlight: Promise<RefreshResult> | null = null;
 
 /**
@@ -173,8 +189,14 @@ export function refresh(force = false): Promise<RefreshResult> {
 
 async function doRefresh(force: boolean): Promise<RefreshResult> {
   const now = Date.now();
-  const hasUnresolvedPastLaunch = state.launches.some((l) => l.net <= now && !isFinal(l.status));
-  const needed = force || state.lastRefresh === null || hasUnresolvedPastLaunch || now - state.lastRefresh > TTL_MS;
+  const age = state.lastRefresh === null ? Infinity : now - state.lastRefresh;
+  const retryMs = RETRY_AFTER_FAILURE_MINUTES * 60_000;
+  // Results can take a while to be posted; without a floor every glance at the app would ask again.
+  const hasUnresolvedPastLaunch = age > retryMs && state.launches.some((l) => hasPassed(l, now) && !isFinal(l.status));
+  const ttl = state.launches.some((l) => isSoon(l, now)) ? NEAR_LAUNCH_TTL_HOURS * 3_600_000 : TTL_MS;
+  const needed = force || hasUnresolvedPastLaunch || age > ttl;
+  const last = state.lastResult;
+  if (!force && last?.kind === 'failed' && now - lastFailure < retryMs) return finish(last);
   if (!needed) return finish({ kind: 'success' });
   if (!navigator.onLine) return finish({ kind: 'offline' });
 
@@ -220,6 +242,7 @@ export async function refreshNow(): Promise<void> {
 }
 
 function finish(result: RefreshResult): RefreshResult {
+  if (result.kind === 'failed' && result !== state.lastResult) lastFailure = Date.now();
   setState({ refreshing: false, lastResult: result, online: navigator.onLine }, false);
   return result;
 }

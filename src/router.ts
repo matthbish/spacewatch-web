@@ -7,10 +7,12 @@ import { FAVORITE_TYPES } from './domain';
  * deep link under any base path with no 404.html trick. A future "Satellites" or "ISS" section
  * is one more case here plus one nav entry.
  */
+export type SettingsSection = 'install' | 'location';
+
 export type Route =
   | { name: 'home' }
   | { name: 'favorites' }
-  | { name: 'settings'; section?: 'install' }
+  | { name: 'settings'; section?: SettingsSection }
   | { name: 'support' }
   | { name: 'launch'; id: string }
   | { name: 'entity'; type: FavoriteType; id: string; label: string }
@@ -23,7 +25,7 @@ export function parseRoute(hash: string): Route {
   const [head, a, b, c] = parts;
   if (!head) return { name: 'home' };
   if (parts.length === 1 && (head === 'favorites' || head === 'settings' || head === 'support')) return { name: head };
-  if (head === 'settings' && a === 'install' && parts.length === 2) return { name: 'settings', section: 'install' };
+  if (head === 'settings' && (a === 'install' || a === 'location') && parts.length === 2) return { name: 'settings', section: a };
   if (head === 'launch' && a && parts.length === 2) return { name: 'launch', id: a };
   if (head === 'entity' && FAVORITE_TYPES.includes(a as FavoriteType) && a !== 'LAUNCH' && b && parts.length <= 4) {
     return { name: 'entity', type: a as FavoriteType, id: b, label: c ?? b };
@@ -36,6 +38,7 @@ export const paths = {
   favorites: '#/favorites',
   settings: '#/settings',
   install: '#/settings/install',
+  location: '#/settings/location',
   support: '#/support',
   launch: (id: string) => `#/launch/${encodeURIComponent(id)}`,
   entity: (type: FavoriteType, id: string, label: string) =>

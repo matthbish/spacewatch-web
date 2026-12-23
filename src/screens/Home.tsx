@@ -8,6 +8,7 @@ import {
   computeDataStatus, formatLastUpdated, recentlyLaunched, timelineLaunches, upcomingOnly,
 } from '../domain';
 import { Icon } from '../icons';
+import { sightingFor } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
 import { isCacheStale, isFavorite, refresh, refreshNow, setFavorite, useNow, useStore } from '../store';
 
@@ -78,6 +79,7 @@ export function HomeScreen() {
                       key={launch.id}
                       launch={launch}
                       now={now}
+                      sighting={sightingFor(launch, s.place)}
                       isFavorite={fav}
                       onToggleFavorite={() => {
                         if (!fav) requestPermissionForFavorite();

@@ -1,5 +1,6 @@
-import { type Launch, formatLaunchDateTimeCompact, hasPassed, isSoon } from '../domain';
+import { type Launch, formatClock, formatNet, hasClockTime, hasPassed, isSoon } from '../domain';
 import { Icon } from '../icons';
+import { type Sighting, compass } from '../jellyfish';
 import { paths } from '../router';
 import { CountdownText } from './CountdownText';
 import { FavoriteButton } from './FavoriteButton';
@@ -9,11 +10,12 @@ import { StatusLabel } from './StatusLabel';
  * Hierarchy is Rocket > Provider > Mission. "Launching soon" gets a barely-there tint and a
  * thin border, never a saturated fill; a launch that already happened quietly fades.
  */
-export function LaunchCard({ launch, isFavorite, onToggleFavorite, now = Date.now() }: {
+export function LaunchCard({ launch, isFavorite, onToggleFavorite, now = Date.now(), sighting = null }: {
   launch: Launch;
   isFavorite: boolean;
   onToggleFavorite: () => void;
   now?: number;
+  sighting?: Sighting | null;
 }) {
   const passed = hasPassed(launch, now);
   const soon = isSoon(launch, now);
@@ -30,14 +32,19 @@ export function LaunchCard({ launch, isFavorite, onToggleFavorite, now = Date.no
           <FavoriteButton isFavorite={isFavorite} onToggle={onToggleFavorite} label={launch.missionName} />
         </div>
         {launch.rocketName && <p class="launch-card__mission">{launch.missionName}</p>}
+        {sighting && !passed && (
+          <p class="launch-card__jellyfish" data-testid="jellyfish-line">
+            {sighting.chance === 'LIKELY' ? 'Likely jellyfish' : 'Possible jellyfish'} · look {compass(sighting.bearing)} around {formatClock(sighting.start)}
+          </p>
+        )}
         <div class="launch-card__foot">
           <div class="launch-card__location">
             {launch.locationName && <><Icon name="locationOn" /><span>{launch.locationName}</span></>}
           </div>
           <div class="launch-card__time">
             <StatusLabel status={launch.status} />
-            <CountdownText net={launch.net} passed={passed} class="countdown--compact" />
-            <time dateTime={new Date(launch.net).toISOString()}>{formatLaunchDateTimeCompact(launch.net)}</time>
+            <CountdownText net={launch.net} passed={passed} timeKnown={hasClockTime(launch)} class="countdown--compact" />
+            <time dateTime={new Date(launch.net).toISOString()}>{formatNet(launch, true)}</time>
           </div>
         </div>
       </div>

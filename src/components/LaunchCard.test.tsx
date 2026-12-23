@@ -33,3 +33,12 @@ it('toggles favorite from the card', () => {
   fireEvent.click(screen.getByRole('button', { name: /Favorite/ }));
   expect(onToggle).toHaveBeenCalled();
 });
+
+it('says where to look for a jellyfish, until the launch is over', () => {
+  const net = Date.now() + HOUR;
+  const sighting = { chance: 'LIKELY' as const, start: net + 150_000, end: net + 400_000, bearing: 90, elevation: 30, distanceKm: 80 };
+  const { rerender } = render(<LaunchCard launch={launch({ net })} sighting={sighting} isFavorite={false} onToggleFavorite={() => {}} />);
+  expect(screen.getByTestId('jellyfish-line').textContent).toMatch(/^Likely jellyfish · look east around/);
+  rerender(<LaunchCard launch={launch({ net, status: 'SUCCESS' })} sighting={sighting} isFavorite={false} onToggleFavorite={() => {}} />);
+  expect(screen.queryByTestId('jellyfish-line')).toBeNull();
+});

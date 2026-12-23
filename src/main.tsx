@@ -38,6 +38,9 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   });
 }
 
+// A tab left open next to a launch: refresh() itself decides whether anything is actually due.
+setInterval(() => void refresh(), 10 * 60_000);
+
 // Coming back to a tab that sat in the background: pick up anything that went stale meanwhile.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void refresh();

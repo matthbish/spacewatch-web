@@ -9,6 +9,7 @@ describe('parseRoute', () => {
     expect(parseRoute('#/settings')).toEqual({ name: 'settings' });
     expect(parseRoute('#/support')).toEqual({ name: 'support' });
     expect(parseRoute(paths.install)).toEqual({ name: 'settings', section: 'install' });
+    expect(parseRoute(paths.location)).toEqual({ name: 'settings', section: 'location' });
   });
 
   it('round-trips launch and entity paths, including awkward characters', () => {

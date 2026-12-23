@@ -11,9 +11,14 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
   seconds under an hour out), quiet status label, and a thin-border "launching within 24 hours"
   treatment. A history toggle weaves the last 72 hours of launches into the timeline.
 - **Launch details** — a muted launch photo when the API has one, then rocket, provider, launch
-  site, region, date/time, mission description, and a mission/webcast link when one is reachable. Missing fields are hidden, not shown as "N/A".
+  site, region, date/time, launch window, orbit, weather odds, booster landing, latest schedule
+  update, mission description, and a mission/webcast link when one is reachable. Missing fields are hidden, not shown as "N/A".
 - **Favorites** — launches, rockets, providers, launch sites, and states/countries. An entity
   favorite is a live filter: it matches launches added later, not just today's.
+- **Jellyfish candidates** — add a location and Favorites fills an automatic category with launches
+  whose plume should catch the sun while your sky is dark: when to look, which way, and how high.
+  When there are none it says why. Each one gets reminders (24 h, 1 h, 15 min) and can be added to
+  your calendar.
 - **Reminders** — 24 h and 1 h before favorited launches, plus "new launch added" for favorited
   rockets/providers/sites/regions, via Web Notifications. Permission is only requested when you
   first favorite something (or tap *Allow notifications* in Settings).
@@ -35,6 +40,18 @@ On iPhone/iPad, notifications only work after *Add to Home Screen* (iOS 16.4+). 
 explains whichever of these applies, and handles unsupported, blocked, and undecided permission
 states.
 
+The calendar event a jellyfish candidate offers has its own alarms, so it's the one reminder that
+arrives with SpaceWatch closed. It's a snapshot: if the launch slips, the event doesn't.
+
+## How jellyfish are predicted
+
+`src/jellyfish.ts` steps along a typical Falcon 9 ascent and asks three questions every 5 seconds:
+is the viewer's sky dark, is the top of the plume in sunlight, and is it above the viewer's
+horizon? A launch counts when all three hold for 30 seconds or more. The API doesn't give a flight
+direction, so each plausible one for the site and orbit is tried; if they disagree, or the time is
+approximate, the launch is "possible" rather than "likely". Tests replay eleven launches that
+really did make a jellyfish. Clouds aren't considered.
+
 ## Architecture
 
 Vite + TypeScript + [Preact](https://preactjs.com) (one 4 KB runtime dependency). No backend, no
@@ -45,6 +62,9 @@ src/
   config.ts          CACHE_TTL_HOURS, API URL, SUPPORT_OPTIONS — the knobs
   domain.ts          Launch/Favorite types, status mapping, countdown, regions, API mapping (pure)
   store.ts           App state, localStorage persistence, cross-tab sync, cache/refresh rules
+  jellyfish.ts       Which launches light up the sky from a place, and why others don't (pure)
+  location.ts        Place lookup and device location
+  calendar.ts        Calendar file for a sighting
   notifications.ts   Permission handling, reminder scheduling, new-launch alerts
   router.ts          Hash routes (#/launch/<id>, #/entity/<type>/<id>/<label>, …)
   app.tsx            Shell: bottom bar (mobile) / side rail (desktop), theme, focus, scroll
@@ -55,7 +75,7 @@ src/
 ```
 
 **Storage.** Everything lives in `localStorage` under `spacewatch.*` keys: launches, last-refresh
-time, favorites, settings, and sent-reminder records. Each slice is its own key so a corrupt cache
+time, favorites, settings, saved place, and sent-reminder records. Each slice is its own key so a corrupt cache
 can't take favorites with it. IndexedDB would be overkill for ~30 launches.
 
 **Routing.** Hash-based, so deep links and reloads work on GitHub Pages under any base path
@@ -63,11 +83,14 @@ without a `404.html` redirect hack.
 
 **Data.** [The Space Devs — Launch Library 2](https://thespacedevs.com/llapi), called directly from
 the browser (it sends `Access-Control-Allow-Origin: *`). Free, no key, rate-limited — hence the
-caching below.
+caching below. What each field is used for, and what's deliberately left out, is in
+[docs/launch-library.md](docs/launch-library.md).
 
 ## Caching
 
-- `CACHE_TTL_HOURS` in [`src/config.ts`](src/config.ts) (default `24`) is the single TTL knob.
+- `CACHE_TTL_HOURS` in [`src/config.ts`](src/config.ts) (default `24`) is the main TTL knob. Under a
+  day before a launch, `NEAR_LAUNCH_TTL_HOURS` (default `3`) applies instead, because that's when
+  times slip. Automatic refreshes pause for 10 minutes after a failure.
 - Within the TTL, cached data is used with no request. Past it (or when a launch has lifted off
   without a final status yet), the app refreshes when online.
 - The cache is replaced only on success. Timeouts, rate limits (429), server errors, and
@@ -140,7 +163,9 @@ protected and only the maintainer merges.
 
 SpaceWatch stores everything on your device, in your browser. It collects no personal
 information, has no analytics or tracking, and needs no account. The only network requests are
-for public launch-schedule data and launch photos from The Space Devs (sent without a referrer).
+for public launch-schedule data and launch photos from The Space Devs, and a place lookup with
+OpenStreetMap when you submit the location form. Your saved location is rounded to about 1 km and
+stays on your device.
 
 ## License
 

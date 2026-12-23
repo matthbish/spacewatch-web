@@ -2,12 +2,13 @@ import { useEffect, useState } from 'preact/hooks';
 import { AskAi } from '../components/AskAi';
 import { CountdownText } from '../components/CountdownText';
 import { FavoriteButton } from '../components/FavoriteButton';
+import { JellyfishOutlook } from '../components/JellyfishOutlook';
 import { LaunchImage } from '../components/LaunchImage';
 import { LaunchListSkeleton } from '../components/LaunchListSkeleton';
 import { MessageState } from '../components/MessageState';
 import { PageHeader } from '../components/PageHeader';
 import { StatusLabel } from '../components/StatusLabel';
-import { deriveRegion, formatLaunchDateTime, hasPassed } from '../domain';
+import { type Launch, deriveRegion, formatClock, formatLastUpdated, formatNet, hasClockTime, hasPassed } from '../domain';
 import { Icon } from '../icons';
 import { requestPermissionForFavorite } from '../notifications';
 import { paths } from '../router';
@@ -40,6 +41,18 @@ function DetailRow({ label, value, href }: { label: string; value: string | null
       <dd>{href ? <a href={href}>{value}</a> : value}</dd>
     </div>
   );
+}
+
+function launchWindow({ windowStart: start, windowEnd: end, ...launch }: Launch): string | null {
+  if (!start || !end || end - start < 60_000 || !hasClockTime(launch as Launch)) return null;
+  const nextDay = new Date(start).toDateString() !== new Date(end).toDateString();
+  return `${formatClock(start)} – ${formatClock(end)}${nextDay ? ' the next day' : ''}`;
+}
+
+function weather({ weatherGoPercent: go, weatherConcerns: concerns }: Launch): string | null {
+  // The API uses -1 for "no forecast yet".
+  const odds = go != null && go >= 0 ? `${go}% favorable` : null;
+  return [odds, concerns].filter(Boolean).join(' · ') || null;
 }
 
 export function DetailScreen({ id }: { id: string }) {
@@ -89,12 +102,14 @@ export function DetailScreen({ id }: { id: string }) {
           license={launch.imageLicense ?? null}
         />
         <div class="detail__countdown">
-          <CountdownText net={launch.net} passed={passed} class="countdown--large" />
+          <CountdownText net={launch.net} passed={passed} timeKnown={hasClockTime(launch)} class="countdown--large" />
           <StatusLabel status={launch.status} />
         </div>
         <p class="detail__date">
-          <time dateTime={new Date(launch.net).toISOString()}>{formatLaunchDateTime(launch.net)}</time>
+          <time dateTime={new Date(launch.net).toISOString()}>{formatNet(launch)}</time>
         </p>
+
+        {!passed && <JellyfishOutlook launch={launch} place={s.place} />}
 
         <hr />
 
@@ -105,6 +120,10 @@ export function DetailScreen({ id }: { id: string }) {
             href={launch.providerId && launch.providerName ? paths.entity('PROVIDER', launch.providerId, launch.providerName) : undefined} />
           <DetailRow label="Launch site" value={site}
             href={launch.locationName ? paths.entity('LOCATION', launch.locationName, launch.locationName) : undefined} />
+          <DetailRow label="Launch window" value={passed ? null : launchWindow(launch)} />
+          <DetailRow label="Orbit" value={launch.orbitName ?? null} />
+          <DetailRow label="Launch weather" value={passed ? null : weather(launch)} />
+          <DetailRow label="Booster landing" value={launch.boosterLanding ?? null} />
         </dl>
         {region && (
           <a class="region-link" href={paths.entity('REGION', region[0], region[1])}>
@@ -122,9 +141,17 @@ export function DetailScreen({ id }: { id: string }) {
           </>
         )}
 
+        {launch.latestUpdate && (
+          <section class="detail__about">
+            <h2>Latest update</h2>
+            <p>{launch.latestUpdate.text}</p>
+            <p class="hint">{formatLastUpdated(launch.latestUpdate.at)}</p>
+          </section>
+        )}
+
         {webcastOk && launch.webcastUrl && (
           <a class="text-button" href={launch.webcastUrl} target="_blank" rel="noopener noreferrer">
-            <Icon name="openInNew" />View mission page
+            <Icon name="openInNew" />{launch.webcastLive ? 'Watch live' : 'View mission page'}
           </a>
         )}
 

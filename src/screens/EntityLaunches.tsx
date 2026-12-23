@@ -3,6 +3,7 @@ import { LaunchCard } from '../components/LaunchCard';
 import { MessageState } from '../components/MessageState';
 import { PageHeader } from '../components/PageHeader';
 import { type FavoriteType, byNet, launchMatchesEntity } from '../domain';
+import { sightingFor } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
 import { isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
 
@@ -35,7 +36,7 @@ export function EntityLaunchesScreen({ type, id, label }: { type: FavoriteType; 
           {launches.map((launch) => {
             const lf = isFavorite(s, 'LAUNCH', launch.id);
             return (
-              <LaunchCard key={launch.id} launch={launch} now={now} isFavorite={lf} onToggleFavorite={() => {
+              <LaunchCard key={launch.id} launch={launch} now={now} sighting={sightingFor(launch, s.place)} isFavorite={lf} onToggleFavorite={() => {
                 if (!lf) requestPermissionForFavorite();
                 setFavorite('LAUNCH', launch.id, launch.missionName, !lf);
               }} />

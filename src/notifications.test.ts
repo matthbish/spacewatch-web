@@ -70,6 +70,32 @@ describe('dueReminders', () => {
   });
 });
 
+describe('jellyfish reminders', () => {
+  const net = Date.parse('2022-05-06T09:42:00Z');
+  const l = launch({ net });
+  const orlando = { name: 'Orlando, FL', lat: 28.54, lon: -81.38 };
+  const due = (before: number, settings = DEFAULT_SETTINGS, place: typeof orlando | null = orlando, favs: Favorite[] = [], of = l) =>
+    dueReminders([of], favs, settings, net - before, new Set(), place).map((d) => d.title);
+
+  it('covers candidates automatically, with a last nudge to get outside', () => {
+    expect(due(24 * HOUR)).toEqual(['Possible jellyfish in 24 hours']);
+    expect(due(HOUR)).toEqual(['Possible jellyfish in 1 hour']);
+    expect(due(HOUR / 4)).toEqual(['Possible jellyfish in 15 minutes']);
+  });
+  it('replaces the ordinary reminder instead of doubling it', () => {
+    expect(due(HOUR, DEFAULT_SETTINGS, orlando, [fav('LAUNCH', 'l1')])).toEqual(['Possible jellyfish in 1 hour']);
+  });
+  it('stays quiet without a place or when switched off', () => {
+    expect(due(HOUR, DEFAULT_SETTINGS, null)).toEqual([]);
+    expect(due(HOUR, { ...DEFAULT_SETTINGS, notifyJellyfish: false })).toEqual([]);
+    expect(due(HOUR, { ...DEFAULT_SETTINGS, notifyJellyfish: false }, orlando, [fav('LAUNCH', 'l1')])).toEqual(['Launching in 1 hour']);
+  });
+  it('never counts down to a launch with only a date', () => {
+    const dateOnly = launch({ net, netPrecision: 'DAY', netIsPrecise: false });
+    expect(due(HOUR, DEFAULT_SETTINGS, null, [fav('LAUNCH', 'l1')], dateOnly)).toEqual([]);
+  });
+});
+
 describe('newLaunchMatches', () => {
   const l = launch();
   it('matches new launches to entity favorites only', () => {

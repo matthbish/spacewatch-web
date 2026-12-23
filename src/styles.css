@@ -446,6 +446,7 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
   letter-spacing: 0.03em;
   color: color-mix(in srgb, var(--on-surface-variant) 80%, transparent);
 }
+.launch-card__jellyfish { margin-top: 8px; font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.03em; color: var(--on-tertiary-container); }
 .launch-card__foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .launch-card__location {
   flex: 1;
@@ -620,6 +621,38 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .entity-row a .icon { color: var(--primary); }
 .entity-row a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entity-row:hover { background: color-mix(in srgb, var(--on-surface) 4%, var(--surface-container)); }
+
+/* ---- Jellyfish -------------------------------------------------------------------------------- */
+
+.jellyfish { padding: 12px 0; }
+.jellyfish__copy { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); margin-bottom: 12px; }
+.jellyfish__copy a { white-space: nowrap; }
+.jellyfish-outlook {
+  padding: 14px 16px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--on-surface-variant);
+}
+.jellyfish-outlook.is-visible { border-color: color-mix(in srgb, var(--tertiary) 45%, var(--outline-variant)); }
+.jellyfish-outlook h2 { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--on-surface); margin-bottom: 4px; }
+.jellyfish-outlook .text-button { margin-bottom: -8px; }
+
+.location-form { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 480px; }
+.location-form label { font-size: 12px; font-weight: 500; letter-spacing: 0.04em; color: var(--on-surface-variant); }
+.location-form__row { display: flex; gap: 8px; width: 100%; }
+.location-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-container-low);
+}
+.location-form input::placeholder { color: var(--on-surface-variant); opacity: 1; }
+.location-form__error { font-size: 13px; line-height: 18px; color: var(--on-error-container); }
 
 /* ---- Settings --------------------------------------------------------------------------------- */
 
