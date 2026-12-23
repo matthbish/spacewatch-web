@@ -127,3 +127,12 @@ test('using the current location fills in the field', async ({ page, context }) 
   await expect(page.getByRole('button', { name: 'Change location from your location' })).toHaveText('Current location');
   await expect(page.getByTestId('launch-card')).toHaveCount(1);
 });
+
+test('the location button lines up with the field above it, tapped or not', async ({ page }) => {
+  await open(page, './#/settings');
+  const button = page.getByRole('button', { name: 'Use my current location' });
+  const field = (await page.getByLabel('City, ZIP code, or address').boundingBox())!;
+  expect((await button.boundingBox())!.x).toBeCloseTo(field.x, 0);
+  await button.hover();
+  await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+});

@@ -660,6 +660,9 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 }
 .location-form input::placeholder { color: var(--on-surface-variant); opacity: 1; }
 .location-form__actions { display: flex; flex-wrap: wrap; column-gap: 24px; }
+/* No side padding or hover pill: touch screens keep the pill after a tap, and it overhung the input. */
+.location-form__actions .text-button { margin-left: 0; padding: 0; border-radius: 6px; }
+.location-form__actions .text-button:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
 .location-form__error { font-size: 13px; line-height: 18px; color: var(--on-error-container); }
 
 /* ---- Settings --------------------------------------------------------------------------------- */
