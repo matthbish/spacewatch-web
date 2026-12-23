@@ -434,8 +434,13 @@ export function GlobeView() {
                 <a class="text-button" href={paths.location}>Type a place</a>
               </>
             ) : !core ? <p class="hint">{offline ? "Couldn't load satellite positions." : 'Loading…'}</p>
-              : <Sightings seen={sky?.place === place ? sky.seen : []} searching={sky?.place !== place || sky.searching} now={now} placeName={placeLabel(place)}
-                all={allSightings} onAll={setAllSightings} onChoose={chooseSighting} />}
+              : (
+                <>
+                  {matchMedia('(pointer: coarse)').matches && <a class="button button--tonal sightings__sky" href={paths.sky}><Icon name="camera" />Find them with your camera</a>}
+                  <Sightings seen={sky?.place === place ? sky.seen : []} searching={sky?.place !== place || sky.searching} now={now} placeName={placeLabel(place)}
+                all={allSightings} onAll={setAllSightings} onChoose={chooseSighting} />
+                </>
+              )}
           </GlobePanel>
         )}
 

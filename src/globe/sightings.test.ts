@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type CoreData, toSatrec } from './orbits';
 import { type VisiblePass, sightingsByDay, visiblePasses } from './passes';
-import { byDate, dayName, isEasy, pair, targets, visibleToEye } from './sightings';
+import { byDate, dayName, isEasy, pair, shortName, targets, visibleToEye } from './sightings';
 import orbits from './test-orbits.json';
 
 const NOW = Date.parse('2026-12-24T00:00:00Z');
@@ -18,6 +18,7 @@ it('looks for stations and bright satellites, not what is docked or too small to
   expect(names).not.toContain('SOYUZ-MS 29');
   expect(names).not.toContain('ISS (NAUKA)');
   expect(elements.id).toHaveLength(list.length);
+  expect(new Set(list.map(shortName))).toEqual(new Set(['ISS', 'Tiangong', 'Hubble Space Telescope', 'ATLAS CENTAUR 2', 'OAO 2', 'COSMOS 1833', 'Rocket stage']));
   expect(visibleToEye('stations', 'KNACKSAT-2', 1)).toBe(false);
   expect(visibleToEye('stations', 'CREW DRAGON 13', 1)).toBe(true);
   expect(visibleToEye('starlink', 'STARLINK-1', 1)).toBe(false);

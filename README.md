@@ -25,7 +25,7 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
   day and night and the live positions of space stations, bright satellites, and GPS, plus Starlink,
   every other working satellite, and tracked debris on request. Tap one for its height, speed, and
   orbit, and when to see a station from where you are. **Sightings** lists what you can
-  see without a telescope over the next two weeks, soonest first. Shows where recent launches ended up and
+  see without a telescope over the next two weeks, soonest first, and on a phone the camera view labels them in the sky as you point at it. Shows where recent launches ended up and
   where the next ones will fly. Time can be sped up, and one button
   comes back to your saved location (or finds your current one).
 - **Reminders** — 24 h and 1 h before favorited launches, plus "new launch added" for favorited
@@ -77,6 +77,13 @@ really did make a jellyfish. Clouds aren't considered.
   the time it can't be above the horizon. The list starts with the easy ones: space stations at any
   height, and working or retired satellites that pass at least 50° up. How bright each one gets
   isn't published, so height stands in for it. Clouds aren't considered.
+- **Camera view.** `SkyView.tsx` (`#/globe/sky`) draws labels over live video from the phone's
+  compass and tilt. Compasses point to magnetic north, so `declination.json` (from the World
+  Magnetic Model for 2027, every 10°) corrects them; dragging sideways fixes the few degrees they're
+  still off. The Moon, planets, and brightest stars are drawn to line up with, because phone video
+  of a night sky is nearly black. Browsers don't say how wide the camera sees, so a typical 66° is
+  assumed. Video is only ever shown on screen. iPhones report their compass differently; that path
+  is covered by unit tests but hasn't been tried on one.
 - **Recent launches.** New launches' catalog numbers are sometimes swapped, so an object is only
   matched to a launch if its orbit passed over the launch pad at liftoff.
 - **Drawing.** Plain WebGL 2 in `renderer.ts` and `shaders.ts`. No 3D library.
@@ -99,7 +106,8 @@ src/
   map-data.json      Coastlines and borders for the map (built by scripts/map-data.mjs), loaded on demand
   globe/             The globe: engine.ts (what to draw when), renderer.ts + shaders.ts (WebGL),
                      controls.ts (touch, mouse, keys), orbits.ts + worker.ts + track.ts (positions),
-                     passes.ts (when to look up), GlobeView.tsx (panels). Loaded on demand
+                     passes.ts (when to look up), GlobeView.tsx (panels), sky.ts + orientation.ts +
+                     SkyView.tsx (camera view). Loaded on demand
   notifications.ts   Permission handling, reminder scheduling, new-launch alerts
   router.ts          Hash routes (#/launch/<id>, #/entity/<type>/<id>/<label>, …)
   app.tsx            Shell: bottom bar (mobile) / side rail (desktop), theme, focus, scroll

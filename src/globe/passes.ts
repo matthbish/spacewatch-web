@@ -37,6 +37,13 @@ function minutesAway(rec: SatRec, at: Vec3, ground: Vec3): number {
   return (apart - inView - 1) / fastest;
 }
 
+/** Whether something in orbit is in sunlight rather than the Earth's shadow. */
+export function isLit(at: Vec3, sun: Vec3): boolean {
+  const along = dot(at, sun);
+  return along > 0 || length([at[0] - sun[0] * along, at[1] - sun[1] * along, at[2] - sun[2] * along]) > 1;
+}
+export const isDark = (ground: Vec3, sun: Vec3) => dot(ground, sun) <= DARK_SKY;
+
 /**
  * Every time something crosses a dark sky while still in sunlight itself, the only way to see it.
  * One already underway at the start counts only if [joining]; one underway at the end is finished.
@@ -58,8 +65,7 @@ export function* visiblePasses(rec: SatRec, place: Place, from: number, to: numb
     if (at) {
       sight = [at[0] - ground[0], at[1] - ground[1], at[2] - ground[2]];
       elevation = Math.asin(dot(sight, ground) / length(sight)) / RAD;
-      const along = dot(at, sun);
-      lit = along > 0 || length([at[0] - sun[0] * along, at[1] - sun[1] * along, at[2] - sun[2] * along]) > 1;
+      lit = isLit(at, sun);
     }
     if (elevation >= MIN_ELEVATION && lit) {
       if (skipping) continue;

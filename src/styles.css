@@ -917,6 +917,26 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
   .globe__dock { align-items: flex-start; }
   .globe-panel { width: 360px; max-height: calc(100dvh - var(--nav-height) - var(--safe-bottom) - 78px); }
 }
+/* The camera view: labels drawn over live video, with nothing else on screen. */
+.app:not(.is-top-level) .globe { bottom: 0; }
+.sky { position: absolute; inset: 0; overflow: hidden; touch-action: none; background: #050508; }
+.sky__video, .sky__canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sky__video { object-fit: cover; }
+.sky__canvas { pointer-events: none; }
+.sky .globe-mark::before { display: none; }
+.sky-mark { opacity: 0.55; color: var(--on-surface); }
+.sky-mark::after { content: ''; position: absolute; left: 11px; top: 17px; width: 10px; height: 10px; border: 1.5px solid currentcolor; border-radius: 50%; }
+.sky-mark.is-visible { opacity: 1; color: var(--on-tertiary-container); }
+.sky-mark.is-visible::after { background: currentcolor; }
+.sky-mark[aria-pressed='true'] { opacity: 1; }
+.sky-mark[aria-pressed='true']::after { outline: 1.5px solid currentcolor; outline-offset: 4px; }
+.sky__card { position: absolute; z-index: 2; left: 50%; bottom: calc(12px + var(--safe-bottom)); width: min(calc(100% - 24px), 440px); transform: translateX(-50%); padding: 12px 18px; border-radius: var(--radius-lg); background: rgb(20 20 23 / 0.92); font-size: 14px; line-height: 20px; }
+.sky__card h2 { font-size: 17px; line-height: 24px; font-weight: 600; }
+.sky__guide { display: flex; align-items: center; gap: 6px; min-height: 24px; color: var(--primary); font-weight: 500; }
+.sky__guide .icon { width: 18px; height: 18px; }
+.sky__card .text-button { margin: -4px 0 -8px -12px; }
+.sightings__sky { width: 100%; justify-content: center; gap: 8px; margin-bottom: 8px; }
+
 @media (min-width: 840px) {
   .globe { left: var(--rail-width); bottom: 0; }
   .globe__dock { align-items: flex-start; padding: 0 24px 24px; }

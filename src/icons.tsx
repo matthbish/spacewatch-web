@@ -1,6 +1,7 @@
 import add from '@material-design-icons/svg/filled/add.svg?raw';
 import arrowBack from '@material-design-icons/svg/filled/arrow_back.svg?raw';
 import business from '@material-design-icons/svg/filled/business.svg?raw';
+import camera from '@material-design-icons/svg/filled/photo_camera.svg?raw';
 import close from '@material-design-icons/svg/filled/close.svg?raw';
 import cloudOff from '@material-design-icons/svg/filled/cloud_off.svg?raw';
 import coffee from '@material-design-icons/svg/filled/local_cafe.svg?raw';
@@ -30,7 +31,7 @@ import wifiOff from '@material-design-icons/svg/filled/wifi_off.svg?raw';
 
 // Material Icons (Apache-2.0), inlined at build time.
 const ICONS = {
-  add, arrowBack, business, close, cloudOff, coffee, errorOutline, event, explore, history, info, installMobile, layers, locationOn, myLocation, notificationsOff,
+  add, arrowBack, business, camera, close, cloudOff, coffee, errorOutline, event, explore, history, info, installMobile, layers, locationOn, myLocation, notificationsOff,
   openInNew, public: publicIcon, refresh, remove, rocketLaunch, schedule, search, settings, speed, star, starBorder, visibility, wifiOff,
 };
 

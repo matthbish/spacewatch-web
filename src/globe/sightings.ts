@@ -10,6 +10,10 @@ const EASY_ELEVATION = 50;
 export interface Target { layer: LayerId; index: number; name: string; kind: string; /** Bright enough that any pass is worth seeing. */ brilliant: boolean }
 export interface Seen { target: Target; pass: VisiblePass }
 
+/** Short enough to sit beside a dot; catalog names of rocket stages mean nothing to most people. */
+export const shortName = ({ name, kind }: Target) =>
+  name.startsWith('International Space') ? 'ISS' : name.startsWith('Tiangong') ? 'Tiangong' : kind === 'Spent rocket stage' ? 'Rocket stage' : name;
+
 export const isStation = (id: number) => id === ISS || id === TIANGONG;
 
 /** The indexes of ships docked at a station right now. */
