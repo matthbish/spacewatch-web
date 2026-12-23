@@ -29,9 +29,9 @@ async function open(page: Page, path: string, opts: { before?: number; place?: o
 const noHorizontalScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
 test('adding a location fills the category by itself', async ({ page }) => {
-  await page.route('https://nominatim.openstreetmap.org/**', (route) => route.fulfill({
+  await page.route('https://geocoding-api.open-meteo.com/**', (route) => route.fulfill({
     headers: { 'access-control-allow-origin': '*' },
-    json: [{ lat: '28.5383', lon: '-81.3792', address: { city: 'Orlando', 'ISO3166-2-lvl4': 'US-FL', country: 'United States' } }],
+    json: { results: [{ name: 'Orlando', latitude: 28.5383, longitude: -81.3792, country: 'United States', country_code: 'US', admin1: 'Florida' }] },
   }));
   await open(page, './#/favorites', { permission: 'default' });
   const section = page.getByRole('region', { name: 'Jellyfish candidates' });

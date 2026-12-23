@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getState, reloadFromStorage, setPlace } from '../store';
 import { LocationForm } from './LocationForm';
 
-const result = { lat: '35.5282267', lon: '-77.4022447', address: { town: 'Winterville', state: 'North Carolina', 'ISO3166-2-lvl4': 'US-NC', country: 'United States' } };
+const result = { name: 'Winterville', latitude: 35.52905, longitude: -77.40108, country: 'United States', country_code: 'US', admin1: 'North Carolina' };
 const respond = (body: unknown, status = 200) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status })));
 
 function search(text: string) {
@@ -15,13 +15,13 @@ beforeEach(() => reloadFromStorage());
 afterEach(() => vi.unstubAllGlobals());
 
 it('looks a place up only on submit, then saves it rounded', async () => {
-  respond([result]);
+  respond({ results: [result] });
   render(<LocationForm />);
   fireEvent.input(screen.getByLabelText(/City, ZIP code/), { target: { value: 'Winterville NC' } });
   expect(fetch).not.toHaveBeenCalled();
   search('Winterville NC');
   await waitFor(() => expect(getState().place).toEqual({ name: 'Winterville, NC', lat: 35.53, lon: -77.4 }));
-  expect(vi.mocked(fetch).mock.calls[0][0]).toContain('q=Winterville%20NC');
+  expect(vi.mocked(fetch).mock.calls[0][0]).toMatch(/open-meteo.*name=Winterville$/);
   expect(screen.getByTestId('saved-place').textContent).toContain('Winterville, NC');
 });
 

@@ -22,9 +22,13 @@ export const LAUNCH_HISTORY_RETENTION_HOURS = 24 * 7;
 
 export const API_URL = 'https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=30&mode=detailed';
 
+/** Open-Meteo's place search: cities and postal codes, with room for far more use than this gets. */
+export const PLACE_SEARCH_URL = 'https://geocoding-api.open-meteo.com/v1/search?count=20&language=en&format=json&name=';
+
 /**
- * OpenStreetMap's geocoder. Its policy rules out search-as-you-type and more than one request a
- * second, so it's only called when someone submits the location form.
+ * OpenStreetMap's geocoder, for the street addresses the search above can't resolve. Its policy rules out search-as-you-type and more than one request a
+ * second, so it's only called when someone submits the location form
+ * and the first search found nothing.
  */
 export const GEOCODE_URL = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&q=';
 

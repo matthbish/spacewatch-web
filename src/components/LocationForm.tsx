@@ -48,7 +48,8 @@ export function LocationForm() {
       {error && <p class="location-form__error" id="place-error" role="alert">{error}</p>}
       <button type="button" class="text-button" disabled={busy} onClick={() => void save(currentPlace)}>Use my current location</button>
       <p class="hint">
-        Place search by <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>.
+        Place search by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> and{' '}
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>.
       </p>
     </form>
   );
