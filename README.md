@@ -24,7 +24,8 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
 - **Globe** — a globe to spin and zoom, with real
   day and night and the live positions of space stations, bright satellites, and GPS, plus Starlink,
   every other working satellite, and tracked debris on request. Tap one for its height, speed, and
-  orbit, and when to see a station from where you are. Shows where recent launches ended up and
+  orbit, and when to see a station from where you are. **Sightings** lists what you can
+  see without a telescope over the next two weeks, soonest first. Shows where recent launches ended up and
   where the next ones will fly. Time can be sped up, and one button
   comes back to your saved location (or finds your current one).
 - **Reminders** — 24 h and 1 h before favorited launches, plus "new launch added" for favorited
@@ -72,6 +73,10 @@ really did make a jellyfish. Clouds aren't considered.
   minute, and a vertex shader moves each dot along the curve between two of those moments, so
   20,000 objects cost a phone almost nothing. Tests compare positions and visible passes with
   PyEphem, an independent library.
+- **Sightings.** `passes.ts` finds when each object crosses a dark sky while in sunlight, skipping
+  the time it can't be above the horizon. The list starts with the easy ones: space stations at any
+  height, and working or retired satellites that pass at least 50° up. How bright each one gets
+  isn't published, so height stands in for it. Clouds aren't considered.
 - **Recent launches.** New launches' catalog numbers are sometimes swapped, so an object is only
   matched to a launch if its orbit passed over the launch pad at liftoff.
 - **Drawing.** Plain WebGL 2 in `renderer.ts` and `shaders.ts`. No 3D library.

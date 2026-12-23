@@ -19,45 +19,86 @@ const MIN_ELEVATION = 10;
 /** A pass that never gets higher than this isn't worth going outside for. */
 const WORTHWHILE = 20;
 const DARK_SKY = Math.sin(-6 * RAD);
-const DAYS = 7;
+/** How far ahead orbits are worth following. In the second week times can slip by a few minutes. */
+export const DAYS_AHEAD = 14;
+const DAY_MS = 86_400_000;
+/** The sun climbs no faster than this, in degrees per minute. */
+const SUN_RATE = 0.25;
 
 /**
- * The next time something bright crosses a dark sky while still in sunlight itself, the only way
- * to see it. Null when that doesn't happen within a week, about as far as an orbit holds true.
+ * How long something below the horizon certainly stays there, from how far around the Earth it is
+ * and the fastest it could close in. Skipping that time is what makes two weeks quick to search.
  */
-export function nextVisiblePass(rec: SatRec, place: Place, from: number): VisiblePass | null {
+function minutesAway(rec: SatRec, at: Vec3, ground: Vec3): number {
+  const fastest = ((rec.no / RAD) * (1 + rec.ecco) ** 2) / (1 - rec.ecco ** 2) ** 1.5 + 0.26;
+  const farthest = (rec.a * 6378.137 * (1 + rec.ecco)) / 6371 + 0.01;
+  const inView = Math.acos(Math.min(1, Math.cos(MIN_ELEVATION * RAD) / farthest)) / RAD - MIN_ELEVATION;
+  const apart = Math.acos(Math.min(1, Math.max(-1, dot(at, ground) / length(at)))) / RAD;
+  return (apart - inView - 1) / fastest;
+}
+
+/**
+ * Every time something crosses a dark sky while still in sunlight itself, the only way to see it.
+ * One already underway at the start counts only if [joining]; one underway at the end is finished.
+ */
+export function* visiblePasses(rec: SatRec, place: Place, from: number, to: number, joining = true): Generator<VisiblePass> {
   const ground = fromLatLon(place.lat, place.lon);
   const east = normalize(cross([0, 0, 1], ground));
   const north = cross(ground, east);
   let pass: VisiblePass | null = null;
-  const finished = () => pass && pass.elevation >= WORTHWHILE && pass.end - pass.start >= 60_000;
+  let skipping = !joining;
 
-  for (let t = from; t < from + DAYS * 86_400_000; t += STEP_MS) {
+  for (let t = from; t < to || pass; t += STEP_MS) {
     const sun = sunVector(t) as Vec3;
-    if (dot(ground, sun) > DARK_SKY) {
-      if (finished()) return pass;
-      pass = null;
-      t += 4 * 60_000;
+    const sunHeight = dot(ground, sun);
+    const at = sunHeight > DARK_SKY ? null : locate(rec, t);
+    let elevation = -90;
+    let sight: Vec3 = [0, 0, 0];
+    let lit = false;
+    if (at) {
+      sight = [at[0] - ground[0], at[1] - ground[1], at[2] - ground[2]];
+      elevation = Math.asin(dot(sight, ground) / length(sight)) / RAD;
+      const along = dot(at, sun);
+      lit = along > 0 || length([at[0] - sun[0] * along, at[1] - sun[1] * along, at[2] - sun[2] * along]) > 1;
+    }
+    if (elevation >= MIN_ELEVATION && lit) {
+      if (skipping) continue;
+      const flat = scale(sight, 1 / length(sight));
+      const bearing = (Math.atan2(dot(flat, east), dot(flat, north)) / RAD + 360) % 360;
+      pass ??= { start: t, end: t, bearing, endBearing: bearing, elevation };
+      pass.end = t + STEP_MS;
+      pass.endBearing = bearing;
+      pass.elevation = Math.max(pass.elevation, elevation);
       continue;
     }
-    const at = locate(rec, t);
-    const sight: Vec3 = at ? [at[0] - ground[0], at[1] - ground[1], at[2] - ground[2]] : [0, 0, 0];
-    const elevation = at ? Math.asin(dot(sight, ground) / length(sight)) / RAD : -90;
-    const along = at ? dot(at, sun) : 0;
-    const lit = at !== null && (along > 0 || length([at[0] - sun[0] * along, at[1] - sun[1] * along, at[2] - sun[2] * along]) > 1);
-    if (elevation < MIN_ELEVATION || !lit) {
-      if (finished()) return pass;
-      pass = null;
-      // From well below the horizon nothing in a low orbit can appear within a minute.
-      if (elevation < -20) t += 45_000;
-      continue;
-    }
-    const flat = scale(sight, 1 / length(sight));
-    const bearing = (Math.atan2(dot(flat, east), dot(flat, north)) / RAD + 360) % 360;
-    pass ??= { start: t, end: t, bearing, endBearing: bearing, elevation };
-    pass.end = t + STEP_MS;
-    pass.endBearing = bearing;
-    pass.elevation = Math.max(pass.elevation, elevation);
+    if (pass && pass.elevation >= WORTHWHILE && pass.end - pass.start >= 60_000) yield pass;
+    pass = null;
+    skipping = false;
+    const wait = sunHeight > DARK_SKY ? (Math.asin(sunHeight) / RAD + 6) / SUN_RATE : at ? minutesAway(rec, at, ground) : 60;
+    // Whole steps, so where the search began doesn't change what it finds.
+    if (wait > 0) t += Math.floor((wait * 60_000) / STEP_MS) * STEP_MS;
   }
-  return finished() ? pass : null;
+}
+
+/** Null when there's none for as long as the orbit can be trusted. */
+export const nextVisiblePass = (rec: SatRec, place: Place, from: number): VisiblePass | null =>
+  visiblePasses(rec, place, from, from + DAYS_AHEAD * DAY_MS).next().value ?? null;
+
+export interface Sighting extends VisiblePass { /** Index into the list that was asked about. */ of: number }
+
+/**
+ * What's visible, a day at a time in order, so the first nights can be shown while later ones are
+ * still being worked out. Days are split at local noon, when no pass can be underway.
+ */
+export function* sightingsByDay(recs: SatRec[], place: Place, from: number): Generator<Sighting[]> {
+  const sinceNoon = (((from / DAY_MS + place.lon / 360 - 0.5) % 1) + 1) % 1;
+  const end = from + DAYS_AHEAD * DAY_MS;
+  let start = from;
+  const firstNoon = from + Math.ceil(((1 - sinceNoon) * DAY_MS) / STEP_MS) * STEP_MS;
+  for (let noon = firstNoon; start < end; noon += DAY_MS) {
+    const stop = Math.min(noon, end);
+    yield recs.flatMap((rec, of) => [...visiblePasses(rec, place, start, stop, start === from)].map((p) => ({ ...p, of })))
+      .sort((a, b) => a.start - b.start);
+    start = stop;
+  }
 }

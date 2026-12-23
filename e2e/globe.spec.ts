@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect as base, test, type Page } from '@playwright/test';
 import { HOUR, dto, isMobile, mockApi, navLink, seedStorage } from './helpers';
+
+// CI draws this on the processor, slowly: fewer pixels, and more patience.
+test.use({ deviceScaleFactor: 1 });
+test.describe.configure({ timeout: 90_000 });
+const expect = base.configure({ timeout: 15_000 });
 
 const orbits = JSON.parse(readFileSync('src/globe/test-orbits.json', 'utf8')) as Record<string, unknown>;
 const NOW = Date.parse('2026-12-24T00:00:00Z');
@@ -57,13 +62,14 @@ test('is how you left it after visiting another tab', async ({ page }) => {
   await canvas(page).focus();
   await page.keyboard.press('ArrowRight');
   await button(page, 'Zoom in').click();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(1500);
   const before = await spot();
   await navLink(page, 'Favorites').click();
   await expect(canvas(page)).toHaveCount(0);
   await navLink(page, 'Globe').click();
   await drawn(page, 12);
-  expect(await spot()).toEqual(before);
+  // Compared once it has settled: the globe is still easing back from under the panel at first.
+  await expect.poll(async () => { const at = await spot(); return Math.max(Math.abs(at[0] - before[0]), Math.abs(at[1] - before[1])); }).toBeLessThanOrEqual(2);
   await button(page, 'Show').click();
   await expect(page.getByRole('switch', { name: 'Starlink' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'GPS' })).not.toBeChecked();
@@ -158,6 +164,64 @@ test('results stay above the phone keyboard, and Go picks the first', async ({ p
   await page.keyboard.press('Enter');
   await expect(page.getByRole('region', { name: 'Hubble Space Telescope' })).toBeVisible();
   await expect(button(page, 'Show')).toBeVisible();
+});
+
+test('lists what to look up for, soonest first, and shows the one you pick', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  await button(page, 'Sightings').click();
+  const panel = page.getByRole('region', { name: 'Sightings' });
+  await expect(panel.getByText("Clouds aren't considered.")).toBeVisible();
+  const rows = panel.getByRole('listitem');
+  const easy = await rows.count();
+  expect(easy).toBeGreaterThan(5);
+  await expect(panel.getByRole('heading', { level: 3 }).first()).toHaveText(/Today|Tomorrow/);
+  await panel.getByRole('switch', { name: /Harder to spot/ }).click();
+  expect(await rows.count()).toBeGreaterThanOrEqual(easy);
+
+  const station = panel.getByRole('button', { name: /International Space Station/ }).first();
+  await expect(station).toContainText('11:06 AM');
+  await station.scrollIntoViewIfNeeded();
+  const body = panel.locator('.globe-panel__body');
+  const kept = await body.evaluate((e) => e.scrollTop);
+  await station.click();
+  await expect(page.getByTestId('next-pass')).toContainText('Tuesday, Dec 29 at 11:06 AM. Look north for a bright dot moving east.');
+  await button(page, 'Close').click();
+
+  // The list keeps its place and switch, and a later pass shows that pass rather than the next.
+  await button(page, 'Sightings').click();
+  await expect(panel.getByRole('switch', { name: /Harder to spot/ })).toBeChecked();
+  await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeCloseTo(kept, -1);
+  const later = panel.getByRole('button', { name: /International Space Station/ }).nth(1);
+  const time = (await later.locator('.sightings__time').textContent())!;
+  await later.click();
+  await expect(page.getByTestId('next-pass')).toContainText(time);
+  await expect(page.getByTestId('next-pass')).not.toContainText('Dec 29');
+});
+
+test('sightings turn their group on, and ask for a location first', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 35.53, longitude: -77.4 });
+  await open(page, { place: null });
+  await drawn(page, 12);
+  await button(page, 'Show').click();
+  await page.getByRole('switch', { name: 'Space stations' }).click();
+  await drawn(page, 8);
+  await button(page, 'Sightings').click();
+  await button(page, 'Use my current location').click();
+  await page.getByRole('button', { name: /International Space Station/ }).first().click();
+  await expect(page.getByRole('region', { name: 'International Space Station' })).toBeVisible();
+  await drawn(page, 12);
+});
+
+test('tiny satellites are not offered as something to see', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  await button(page, 'Search').click();
+  await page.getByLabel('Satellite name').fill('biir');
+  await page.getByRole('list', { name: 'Results' }).getByRole('button').first().click();
+  await expect(page.locator('.globe-facts')).toBeVisible();
+  await expect(page.getByTestId('next-pass')).toHaveCount(0);
 });
 
 test('without a location, it offers to set one instead of guessing', async ({ page }) => {
@@ -300,7 +364,7 @@ test('time can be sped up, and comes back to now', async ({ page }) => {
   await page.getByRole('button', { name: /^1 min\/s/ }).click();
   const clock = page.getByTestId('globe-clock');
   await expect.poll(async () => {
-    const text = (await clock.textContent())!;
+    const text = (await clock.evaluate((e) => e.firstChild!.textContent))!;
     return Date.parse(`${text.replace(/^\w+, /, '').replace(/, (\d+:)/, ' 2026 $1')} UTC`) - NOW;
   }, { timeout: 15_000 }).toBeGreaterThan(20 * 60_000);
   await drawn(page, 12);
@@ -387,7 +451,7 @@ test('fits small phones: every control on screen and big enough to tap', async (
   for (const width of [320, 360, 412]) {
     await page.setViewportSize({ width, height: 640 });
     if (width === 320) await open(page);
-    for (const name of ['Show', 'Launches', 'Search', 'Zoom in', 'Zoom out', 'Go to my location']) {
+    for (const name of ['Show', 'Launches', 'Sightings', 'Search', 'Zoom in', 'Zoom out', 'Go to my location']) {
       const box = (await button(page, name).boundingBox())!;
       expect(box.x, `${name} at ${width}`).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, `${name} at ${width}`).toBeLessThanOrEqual(width);

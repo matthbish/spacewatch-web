@@ -14,21 +14,20 @@ import { LAYERS, ON_AT_FIRST, SPEEDS, searchNames, splitName } from './layers';
 import { type Camera, type Vec3, fromLatLon } from './math';
 import {
   type CoreData, EARTH_KM, type Elements, type LaunchGroup, type LayerId, type RecentData, describeKind, describeOrbit, displayName,
-  flightFacts, isStationPart, launchYear, loadCore, loadLayer, loadRecent, locate, toSatrec,
+  flightFacts, launchYear, loadCore, loadLayer, loadRecent, locate, toSatrec,
 } from './orbits';
 import type { VisiblePass } from './passes';
+import { Sightings } from './Sightings';
+import { ISS, type Seen, TIANGONG, dockedAt, isStation, pair, targets, visibleToEye } from './sightings';
 
 type Selection =
-  | { kind: 'satellite'; layer: LayerId; index: number }
+  | { kind: 'satellite'; layer: LayerId; index: number; /** The one picked from the list; otherwise the next. */ pass?: VisiblePass }
   | { kind: 'launched'; group: LaunchGroup }
   | { kind: 'upcoming'; launch: Launch };
-type Sheet = 'show' | 'launches' | 'search' | null;
+type Sheet = 'show' | 'launches' | 'sightings' | 'search' | null;
 type LayerState = 'off' | 'loading' | 'on' | 'failed';
 
-const ISS = 25544;
-const TIANGONG = 48274;
 const OLD_DATA_MS = 4 * 86_400_000;
-const DOCKED_KM = 60;
 
 /** Beside the globe there's nothing to move it out from under. */
 const PANEL_BESIDE = '(min-width: 840px), (max-height: 480px)';
@@ -61,29 +60,30 @@ function describePass(p: VisiblePass, bright: boolean): string {
 }
 
 /** When to look up for something bright enough to see. */
-function NextPass({ engine, elements, index, place }: { engine: Engine; elements: Elements; index: number; place: Place | null }) {
-  const [pass, setPass] = useState<VisiblePass | null | undefined>(undefined);
+function NextPass({ engine, elements, index, place, chosen }: { engine: Engine; elements: Elements; index: number; place: Place | null; chosen?: VisiblePass }) {
+  const [pass, setPass] = useState<VisiblePass | null | undefined>(chosen);
   useEffect(() => {
-    if (!place) return;
+    if (chosen) setPass(chosen);
+    if (!place || chosen) return;
     let current = true;
     setPass(undefined);
     void engine.nextPass(elements, index, place).then((p) => { if (current) setPass(p); });
     return () => { current = false; };
-  }, [elements, index, place]);
+  }, [elements, index, place, chosen]);
   return (
     <div class="detail-row" data-testid="next-pass">
       <dt>See it yourself</dt>
       <dd>
         {!place ? <a href={paths.location}>Set your location to find out when</a>
           : pass === undefined ? 'Checking…'
-            : pass ? describePass(pass, elements.id[index] === ISS || elements.id[index] === TIANGONG) : `Not from ${place.name} in the next week.`}
+            : pass ? describePass(pass, isStation(elements.id[index])) : `Not from ${place.name} in the next two weeks.`}
       </dd>
     </div>
   );
 }
 
-function SatelliteFacts({ engine, elements, layer, index, place, docked }: {
-  engine: Engine; elements: Elements; layer: LayerId; index: number; place: Place | null; docked: string[];
+function SatelliteFacts({ engine, elements, layer, index, place, docked, pass }: {
+  engine: Engine; elements: Elements; layer: LayerId; index: number; place: Place | null; docked: string[]; pass?: VisiblePass;
 }) {
   useEverySecond();
   const rec = useMemo(() => toSatrec(elements, index), [elements, index]);
@@ -96,8 +96,8 @@ function SatelliteFacts({ engine, elements, layer, index, place, docked }: {
       <Fact label="Circles Earth" value={describeOrbit(rec)} />
       <Fact label="Launched" value={year ? String(year) : null} />
       {docked.length > 0 && <div class="globe-facts__wide"><Fact label="Docked there now" value={docked.join(', ')} /></div>}
-      {(layer === 'stations' || layer === 'bright') && (
-        <div class="globe-facts__wide"><NextPass engine={engine} elements={elements} index={index} place={place} /></div>
+      {visibleToEye(layer, elements.name[index], elements.id[index]) && (
+        <div class="globe-facts__wide"><NextPass engine={engine} elements={elements} index={index} place={place} chosen={pass} /></div>
       )}
     </dl>
   );
@@ -208,7 +208,7 @@ export function GlobeView() {
       return;
     }
     if (engine.has(id)) { engine.show(id, true); set('on'); return; }
-    if (id === 'stations' || id === 'bright' || id === 'gps') { void startCore(); return; }
+    if (id === 'stations' || id === 'bright' || id === 'gps') { left = null; void startCore(); return; }
     void add(id, engine);
   }
 
@@ -253,10 +253,24 @@ export function GlobeView() {
     }
     engineRef.current?.flyTo(placePoint(target), HOME_DISTANCE);
   }
-  function choose(layer: LayerId, index: number) {
+  function choose(layer: LayerId, index: number, pass?: VisiblePass) {
     setSheet(null);
-    setSelection({ kind: 'satellite', layer, index });
+    setSelection({ kind: 'satellite', layer, index, pass });
     face(toSatrec(data[layer]!, index));
+  }
+  const [sky, setSky] = useState<{ place: Place; core: CoreData; seen: Seen[]; searching: boolean } | null>(null);
+  useEffect(() => {
+    if (sheet !== 'sightings' || !engine || !core || !place || (sky?.place === place && sky.core === core)) return;
+    const { targets: list, elements } = targets(core, Date.now());
+    setSky({ place, core, seen: [], searching: true });
+    engine.findSightings(elements, place, (found, done) =>
+      setSky((s) => s && { ...s, seen: found.length ? [...s.seen, ...pair(found, list)] : s.seen, searching: !done }));
+  }, [sheet, engine, core, place, sky]);
+  const sightingsScroll = useRef(0);
+  const [allSightings, setAllSightings] = useState(false);
+  function chooseSighting({ target, pass }: Seen) {
+    if (layers[target.layer] === 'off') toggle(target.layer);
+    choose(target.layer, target.index, pass);
   }
   function chooseLaunched(g: LaunchGroup) {
     setSheet(null);
@@ -278,17 +292,10 @@ export function GlobeView() {
     }) : [];
   }, [core]);
 
-  function dockedAt(index: number): string[] {
+  const dockedNow = (index: number): string[] => {
     const e = data.stations;
-    if (!e || !engine || (e.id[index] !== ISS && e.id[index] !== TIANGONG)) return [];
-    const at = locate(toSatrec(e, index), engine.now());
-    return !at ? [] : e.id.flatMap((_, i) => {
-      if (i === index || isStationPart(e.name[i])) return [];
-      const other = locate(toSatrec(e, i), engine.now());
-      const near = other && Math.hypot(other[0] - at[0], other[1] - at[1], other[2] - at[2]) * EARTH_KM < DOCKED_KM;
-      return near && describeKind('stations', e.name[i], e.id[i]) === 'Spacecraft' ? [titleCase(e.name[i])] : [];
-    });
-  }
+    return e && engine && isStation(e.id[index]) ? dockedAt(e, index, engine.now()).map((i) => titleCase(e.name[i])) : [];
+  };
 
   const upcoming = useMemo(
     () => upcomingOnly(launches, now).filter((l) => l.padLat != null && l.padLon != null && hasClockTime(l)).slice(0, 12), [launches, now]);
@@ -357,10 +364,12 @@ export function GlobeView() {
         <button type="button" class="icon-button" aria-label="Zoom out" onClick={() => engine?.zoom(1.5)}><Icon name="remove" /></button>
         <button type="button" class="icon-button" aria-label="Go to my location" title="Go to my location" aria-busy={locating} disabled={locating}
           onClick={() => void goToPlace()}><Icon name="myLocation" /></button>
+        <button type="button" class={`icon-button${speed.speed !== 1 ? ' is-active' : ''}`} aria-label={`${speed.label}. ${speed.hint}`} title={speed.hint.replace(/^.*\. /, '')}
+          onClick={() => { const next = (speedIndex + 1) % SPEEDS.length; setSpeedIndex(next); engine?.setSpeed(SPEEDS[next].speed); }}><Icon name="speed" /></button>
       </div>
 
       <div class={`globe__dock${keyboard ? ' globe__dock--typing' : ''}`} style={keyboard ? { bottom: `${keyboard}px`, '--keyboard': `${keyboard}px` } : undefined}>
-        {speed.speed !== 1 && engine && <Clock engine={engine} />}
+        {speed.speed !== 1 && engine && <Clock engine={engine} rate={speed.label} />}
         {offline && !sheet && !selection && (
           <div class="globe-notice" role="status">
             <p>Couldn't load satellite positions.</p>
@@ -416,6 +425,20 @@ export function GlobeView() {
           </GlobePanel>
         )}
 
+        {sheet === 'sightings' && (
+          <GlobePanel title="Sightings" onClose={closeSheet} onHeight={onHeight} scroll={sightingsScroll}>
+            {!place ? (
+              <>
+                <p class="globe-copy">Set your location to list what you can see pass over, and when.</p>
+                <button type="button" class="button button--tonal" disabled={locating} onClick={() => void goToPlace()}>Use my current location</button>
+                <a class="text-button" href={paths.location}>Type a place</a>
+              </>
+            ) : !core ? <p class="hint">{offline ? "Couldn't load satellite positions." : 'Loading…'}</p>
+              : <Sightings seen={sky?.place === place ? sky.seen : []} searching={sky?.place !== place || sky.searching} now={now} placeName={placeLabel(place)}
+                all={allSightings} onAll={setAllSightings} onChoose={chooseSighting} />}
+          </GlobePanel>
+        )}
+
         {sheet === 'launches' && (
           <GlobePanel title="Launches" onClose={closeSheet} onHeight={onHeight}>
             <h3 class="globe-subhead">Where they are now</h3>
@@ -450,7 +473,7 @@ export function GlobeView() {
         {!sheet && engine && selection?.kind === 'satellite' && picked && (
           <GlobePanel title={displayName(picked, selection.index)} subtitle={describeKind(selection.layer, picked.name[selection.index], picked.id[selection.index])}
             onClose={deselect} onHeight={onHeight}>
-            <SatelliteFacts key={picked.id[selection.index]} engine={engine} elements={picked} layer={selection.layer} index={selection.index} place={place} docked={dockedAt(selection.index)} />
+            <SatelliteFacts key={`${picked.id[selection.index]}-${selection.pass?.start}`} engine={engine} elements={picked} layer={selection.layer} index={selection.index} place={place} docked={selection.layer === 'stations' ? dockedNow(selection.index) : []} pass={selection.pass} />
           </GlobePanel>
         )}
         {!sheet && selection?.kind === 'launched' && (
@@ -478,24 +501,21 @@ export function GlobeView() {
         <div class="globe__bar" role="toolbar" aria-label="Globe">
           <button type="button" class="pill-link" aria-pressed={sheet === 'show'} onClick={() => setSheet(sheet === 'show' ? null : 'show')}><Icon name="layers" />Show</button>
           <button type="button" class="pill-link" aria-pressed={sheet === 'launches'} onClick={() => setSheet(sheet === 'launches' ? null : 'launches')}><Icon name="rocketLaunch" />Launches</button>
+          <button type="button" class="pill-link" aria-pressed={sheet === 'sightings'} onClick={() => setSheet(sheet === 'sightings' ? null : 'sightings')}><Icon name="visibility" />Sightings</button>
           <button type="button" class="pill-link" aria-label="Search" aria-pressed={sheet === 'search'} onClick={() => setSheet(sheet === 'search' ? null : 'search')}><Icon name="search" /></button>
-          <button type="button" class="pill-link globe__speed" aria-label={`${speed.label}. ${speed.hint}`} aria-pressed={speed.speed !== 1}
-            onClick={() => { const next = (speedIndex + 1) % SPEEDS.length; setSpeedIndex(next); engine?.setSpeed(SPEEDS[next].speed); }}>
-            <Icon name="speed" />{speed.label}
-          </button>
         </div>
       </div>
     </>
   );
 }
 
-function Clock({ engine }: { engine: Engine }) {
+function Clock({ engine, rate }: { engine: Engine; rate: string }) {
   const [at, setAt] = useState(() => engine.now());
   useEffect(() => {
     const t = setInterval(() => setAt(engine.now()), 200);
     return () => clearInterval(t);
   }, [engine]);
-  return <p class="globe__clock" data-testid="globe-clock">{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(at)}</p>;
+  return <p class="globe__clock" data-testid="globe-clock">{new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(at)}<span class="globe__rate">{rate}</span></p>;
 }
 
 const shortDate = (ms: number) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(ms);

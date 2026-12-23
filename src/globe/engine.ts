@@ -7,7 +7,7 @@ import {
   type Camera, MAX_DISTANCE, type Projection, type Vec3, clamp, fromLatLon, isHidden, length, projection, spin, toLatLon, toScreen, wrapDegrees,
 } from './math';
 import { type Elements, type LayerId, earthAngle, isStationPart, locate, orbitSegments, periodMinutes, toSatrec, toSegments } from './orbits';
-import type { VisiblePass } from './passes';
+import type { Sighting, VisiblePass } from './passes';
 import { type LineSet, type PointLayer, Renderer, type Tint } from './renderer';
 import { StateTrack, glide, stepFor } from './track';
 import type { WorkerReply, WorkerRequest } from './worker';
@@ -55,6 +55,7 @@ export class Engine {
   private dirty = true;
   private lost = false;
   private passes = new Map<string, (pass: VisiblePass | null) => void>();
+  private search: { key: string; found: (sightings: Sighting[], done: boolean) => void } | null = null;
   private stop = new AbortController();
   private resize: ResizeObserver;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -180,6 +181,14 @@ export class Engine {
     });
   }
 
+  /** Everything visible from a place, delivered a day at a time. A new search replaces the last. */
+  findSightings(elements: Elements, place: Place, found: (sightings: Sighting[], done: boolean) => void) {
+    const from = Date.now();
+    const key = `${place.lat}:${place.lon}:${from}`;
+    this.search = { key, found };
+    this.send({ type: 'sightings', key, elements, place, from });
+  }
+
   // ---- Drawing -----------------------------------------------------------------------------------
 
   private send(message: WorkerRequest) { this.worker.postMessage(message); }
@@ -188,6 +197,8 @@ export class Engine {
     if (m.type === 'pass') {
       this.passes.get(m.key)?.(m.pass);
       this.passes.delete(m.key);
+    } else if (m.type === 'sightings') {
+      if (this.search?.key === m.key) this.search.found(m.sightings, m.done);
     } else {
       this.layers.get(m.layer)?.track.receive(m.time, { buffer: this.renderer.upload(m.data), data: m.data });
       this.dirty = true;

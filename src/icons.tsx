@@ -25,12 +25,13 @@ import settings from '@material-design-icons/svg/filled/settings.svg?raw';
 import speed from '@material-design-icons/svg/filled/fast_forward.svg?raw';
 import star from '@material-design-icons/svg/filled/star.svg?raw';
 import starBorder from '@material-design-icons/svg/filled/star_border.svg?raw';
+import visibility from '@material-design-icons/svg/filled/visibility.svg?raw';
 import wifiOff from '@material-design-icons/svg/filled/wifi_off.svg?raw';
 
 // Material Icons (Apache-2.0), inlined at build time.
 const ICONS = {
   add, arrowBack, business, close, cloudOff, coffee, errorOutline, event, explore, history, info, installMobile, layers, locationOn, myLocation, notificationsOff,
-  openInNew, public: publicIcon, refresh, remove, rocketLaunch, schedule, search, settings, speed, star, starBorder, wifiOff,
+  openInNew, public: publicIcon, refresh, remove, rocketLaunch, schedule, search, settings, speed, star, starBorder, visibility, wifiOff,
 };
 
 export type IconName = keyof typeof ICONS;

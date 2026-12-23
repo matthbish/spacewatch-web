@@ -854,18 +854,21 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .globe__bar { display: flex; gap: 8px; max-width: 100%; }
 .globe__dock--typing .globe__bar { display: none; }
 .globe .pill-link { min-height: 44px; border-radius: 22px; padding: 0 14px 0 12px; background: rgb(24 24 28 / 0.88); cursor: pointer; }
-.globe .pill-link[aria-label='Search'] { padding: 0 12px; }
-@media (max-width: 389px) {
-  .globe__bar { gap: 6px; }
-  .globe .pill-link { padding: 0 11px 0 9px; gap: 6px; }
-  .globe .pill-link[aria-label='Search'] { min-width: 44px; padding: 0; justify-content: center; }
+.globe .pill-link[aria-label='Search'] { min-width: 44px; padding: 0; justify-content: center; }
+/* Four labeled buttons only fit beside their icons on wider screens; Search is all icon. */
+@media (max-width: 439px) {
+  .globe .pill-link { padding: 0 14px; }
+  .globe .pill-link:not([aria-label='Search']) .icon { display: none; }
 }
-@media (max-width: 349px) { .globe .pill-link .icon { display: none; } .globe .pill-link[aria-label='Search'] .icon { display: inline-flex; } }
+@media (max-width: 349px) {
+  .globe__bar { gap: 4px; }
+  .globe .pill-link { padding: 0 10px; }
+}
 .globe .pill-link:hover { border-color: var(--outline); }
 .globe .pill-link[aria-pressed='true'] { background: var(--secondary-container); border-color: transparent; }
 .globe .pill-link:focus-visible { border-radius: 22px; }
-.globe__speed { font-variant-numeric: tabular-nums; }
 .globe__clock { padding: 4px 12px; border-radius: 14px; background: rgb(24 24 28 / 0.72); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.globe__rate { margin-left: 8px; color: var(--primary); }
 .globe-notice { display: flex; align-items: center; gap: 16px; padding: 4px 16px; border-radius: 22px; background: var(--surface-container); font-size: 13px; }
 .globe-notice .text-button { margin: 0 -12px 0 0; }
 
@@ -873,7 +876,7 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
   width: 100%;
   max-width: 480px;
   /* The last part leaves room for the zoom and location buttons on short phones. */
-  max-height: min(46dvh, 420px, 100dvh - 384px);
+  max-height: min(46dvh, 420px, max(210px, 100dvh - 432px));
   display: flex;
   flex-direction: column;
   border: 1px solid var(--outline-variant);
@@ -903,12 +906,14 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .globe-list__main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .globe-list__main small { display: block; font-size: 12px; line-height: 16px; color: var(--on-surface-variant); }
 .globe-list__end { flex: none; font-size: 12px; color: var(--on-surface-variant); }
+.sightings__time { flex: none; width: 66px; font-size: 13px; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
 .globe-search { width: 100%; min-height: 44px; margin-bottom: 8px; padding: 0 14px; border: 1px solid var(--outline); border-radius: var(--radius-sm); background: var(--surface-container-low); font-size: 16px; user-select: text; -webkit-user-select: text; }
 
 /* A phone on its side: the panel goes beside the globe, where the title was, to have any
    room at all. The highlighted tab still names the page. */
 @media (max-height: 480px) and (max-width: 839px) {
   .globe .page-header__title { opacity: 0; }
+  .globe__zoom { top: 8px; }
   .globe__dock { align-items: flex-start; }
   .globe-panel { width: 360px; max-height: calc(100dvh - var(--nav-height) - var(--safe-bottom) - 78px); }
 }
