@@ -14,6 +14,8 @@ export type Route =
   | { name: 'favorites' }
   | { name: 'settings'; section?: SettingsSection }
   | { name: 'support' }
+  /** Not linked from anywhere yet, so it can be tried out before it gets a tab. */
+  | { name: 'globe' }
   | { name: 'launch'; id: string }
   | { name: 'entity'; type: FavoriteType; id: string; label: string }
   | { name: 'notFound' };
@@ -24,7 +26,7 @@ export function parseRoute(hash: string): Route {
   });
   const [head, a, b, c] = parts;
   if (!head) return { name: 'home' };
-  if (parts.length === 1 && (head === 'favorites' || head === 'settings' || head === 'support')) return { name: head };
+  if (parts.length === 1 && (head === 'favorites' || head === 'settings' || head === 'support' || head === 'globe')) return { name: head };
   if (head === 'settings' && (a === 'install' || a === 'location') && parts.length === 2) return { name: 'settings', section: a };
   if (head === 'launch' && a && parts.length === 2) return { name: 'launch', id: a };
   if (head === 'entity' && FAVORITE_TYPES.includes(a as FavoriteType) && a !== 'LAUNCH' && b && parts.length <= 4) {

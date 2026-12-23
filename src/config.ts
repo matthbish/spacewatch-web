@@ -33,6 +33,12 @@ export const PLACE_SEARCH_URL = 'https://geocoding-api.open-meteo.com/v1/search?
 export const GEOCODE_URL = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&q=';
 
 /**
+ * Satellite orbits for the globe, refreshed twice a day by .github/workflows/orbits.yml. They live
+ * on their own branch because CelesTrak limits how often each address may download them.
+ */
+export const ORBIT_DATA_URL = 'https://raw.githubusercontent.com/matthbish/spacewatch-web/orbit-data/';
+
+/**
  * The Support page's donation options, in display order. Provider-agnostic: each is just a label,
  * a one-line hint to help people pick, and a URL (Stripe payment links, PayPal.me … work too).
  */

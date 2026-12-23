@@ -8,6 +8,7 @@ import { type Route, paths, useRoute } from './router';
 import { DetailScreen } from './screens/Detail';
 import { EntityLaunchesScreen } from './screens/EntityLaunches';
 import { FavoritesScreen } from './screens/Favorites';
+import { GlobeScreen } from './screens/Globe';
 import { HomeScreen } from './screens/Home';
 import { SettingsScreen } from './screens/Settings';
 import { SupportScreen } from './screens/Support';
@@ -28,6 +29,7 @@ function screenFor(route: Route) {
     case 'home': return <HomeScreen />;
     case 'favorites': return <FavoritesScreen />;
     case 'settings': return <SettingsScreen section={route.section} />;
+    case 'globe': return <GlobeScreen />;
     case 'support': return <SupportScreen />;
     case 'launch': return <DetailScreen id={route.id} />;
     case 'entity': return <EntityLaunchesScreen type={route.type} id={route.id} label={route.label} />;
@@ -102,12 +104,14 @@ export function App() {
         </ul>
         <div class="nav__support"><InstallLink compact /><SupportLink compact current={active === 'support'} /></div>
       </nav>
-      <main id="main" ref={mainRef} class="main" key={location.hash}>
+      <main id="main" ref={mainRef} class={`main${active === 'globe' ? ' main--globe' : ''}`} key={location.hash}>
         {screenFor(route)}
-        <footer class="page-footer">
-          {active !== 'settings' && <InstallLink />}
-          {active !== 'support' && <SupportLink />}
-        </footer>
+        {active !== 'globe' && (
+          <footer class="page-footer">
+            {active !== 'settings' && <InstallLink />}
+            {active !== 'support' && <SupportLink />}
+          </footer>
+        )}
       </main>
       <Toast />
     </div>

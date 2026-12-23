@@ -21,6 +21,11 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
 - **Jellyfish map** — on a launch's page, the estimated flight path and the area where the plume
   could glow, for any launch that could make one somewhere.
 - **Add to calendar** — any launch with at least a date, with its own alerts.
+- **Around Earth** (`#/globe`, not linked from the app yet) — a globe to spin and zoom, with real
+  day and night and the live positions of space stations, bright satellites, and GPS, plus Starlink,
+  every other working satellite, and tracked debris on request. Tap one for its height, speed, and
+  orbit, and when to see a station from where you are. Shows where recent launches ended up and
+  where the next ones will fly. Time can be sped up.
 - **Reminders** — 24 h and 1 h before favorited launches, plus "new launch added" for favorited
   rockets/providers/sites/regions, via Web Notifications. Permission is only requested when you
   first favorite something (or tap *Allow notifications* in Settings).
@@ -54,10 +59,28 @@ direction, so each plausible one for the site and orbit is tried; if they disagr
 approximate, the launch is "possible" rather than "likely". Tests replay eleven launches that
 really did make a jellyfish. Clouds aren't considered.
 
+## How the globe works
+
+- **Orbits.** [CelesTrak](https://celestrak.org) publishes the orbit of every tracked object, but
+  blocks addresses that download too often, so the app never asks it directly.
+  [A workflow](.github/workflows/orbits.yml) runs `scripts/orbits.mjs` twice a day, which fetches
+  each group once and publishes compact files on the `orbit-data` branch (one commit, replaced each
+  time). A failed download keeps the previous file. GitHub pauses scheduled workflows after 60 days
+  without repository activity; the globe says so when its orbits are more than four days old.
+- **Positions.** A worker runs the standard SGP4 model (`satellite.js`) for a whole group once a
+  minute, and a vertex shader moves each dot along the curve between two of those moments, so
+  20,000 objects cost a phone almost nothing. Tests compare positions and visible passes with
+  PyEphem, an independent library.
+- **Recent launches.** New launches' catalog numbers are sometimes swapped, so an object is only
+  matched to a launch if its orbit passed over the launch pad at liftoff.
+- **Drawing.** Plain WebGL 2 in `renderer.ts` and `shaders.ts`. No 3D library.
+- **Left out.** Meteors can't be tracked live, classified satellites aren't published, and debris
+  covers the four largest breakups in the public groups.
+
 ## Architecture
 
-Vite + TypeScript + [Preact](https://preactjs.com) (one 4 KB runtime dependency). No backend, no
-accounts, no analytics.
+Vite + TypeScript + [Preact](https://preactjs.com) (4 KB) and, only for the
+globe, [satellite.js](https://github.com/shashwatak/satellite-js). No backend, no accounts, no analytics.
 
 ```
 src/
@@ -68,11 +91,14 @@ src/
   location.ts        Place lookup and device location
   calendar.ts        Calendar file for a launch
   map-data.json      Coastlines and borders for the map (built by scripts/map-data.mjs), loaded on demand
+  globe/             The globe: engine.ts (what to draw when), renderer.ts + shaders.ts (WebGL),
+                     controls.ts (touch, mouse, keys), orbits.ts + worker.ts + track.ts (positions),
+                     passes.ts (when to look up), GlobeView.tsx (panels). Loaded on demand
   notifications.ts   Permission handling, reminder scheduling, new-launch alerts
   router.ts          Hash routes (#/launch/<id>, #/entity/<type>/<id>/<label>, …)
   app.tsx            Shell: bottom bar (mobile) / side rail (desktop), theme, focus, scroll
   components/        Reusable UI (LaunchCard, CountdownText, StatusLabel, …), each with a test
-  screens/           Home, Detail, Favorites, EntityLaunches, Settings, Support
+  screens/           Home, Detail, Favorites, EntityLaunches, Settings, Support, Globe
   sw-template.js     Service worker (app-shell cache only); the build injects the file list
   styles.css         Design tokens and all styling
 ```
@@ -166,11 +192,12 @@ protected and only the maintainer merges.
 
 SpaceWatch stores everything on your device, in your browser. It collects no personal
 information, has no analytics or tracking, and needs no account. The only network requests are
-for public launch-schedule data and launch photos from The Space Devs, and a place lookup with
+for public launch-schedule data and launch photos from The Space Devs, public satellite orbits (from GitHub) when
+you open the globe, and a place lookup with
 Open-Meteo (or OpenStreetMap, for street addresses) when you submit the location form. Your saved location is rounded to about 1 km and
 stays on your device.
 
 ## License
 
-[MIT](LICENSE). Launch data © The Space Devs, used under their terms. Icons: Material Icons
+[MIT](LICENSE). Launch data © The Space Devs, used under their terms. Orbits: CelesTrak. Earth photos: NASA. Icons: Material Icons
 (Apache 2.0).

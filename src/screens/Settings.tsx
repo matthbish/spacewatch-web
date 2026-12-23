@@ -225,7 +225,7 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
             SpaceWatch stores everything — favorites, settings, your location, and cached launches — locally in your browser on this
             device. It does not collect personal information, does not use analytics or tracking, and does not require
             an account. The only network requests it makes are to fetch public launch schedule data and launch photos
-            from The Space Devs and, only when you type a place and tap Find, to look that place up with Open-Meteo or OpenStreetMap.
+            from The Space Devs, public satellite orbits if you open the globe, and, only when you type a place and tap Find, to look that place up with Open-Meteo or OpenStreetMap.
             Your saved location is rounded to about a kilometer.
           </p>
         </Section>

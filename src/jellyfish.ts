@@ -286,12 +286,30 @@ export function jellyfishFootprint(l: Launch): Footprint | null {
 const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 export const compass = (bearing: number) => COMPASS[Math.round(bearing / 45) % 8];
 
+/** The estimated climb to orbit in every plausible direction; null when that's anyone's guess. */
+export function flightPaths(l: Launch): [lat: number, lon: number, km: number][][] | null {
+  if (l.padLat == null || l.padLon == null || isTooShort(l)) return null;
+  const azimuths = flightAzimuths(l);
+  if (azimuths.length > 4) return null;
+  const climbing: typeof ASCENT = [[0, 0, 0], [40, 4, 1], [70, 14, 8], [100, 30, 25], ...ASCENT];
+  return azimuths.map((azimuth) => climbing.flatMap(([, height, range], i) => {
+    const [, nextHeight, nextRange] = climbing[i + 1] ?? [0, height, range];
+    return [0, 0.25, 0.5, 0.75].slice(0, i + 1 < climbing.length ? 4 : 1).map((f): [number, number, number] =>
+      [...travel(l.padLat!, l.padLon!, azimuth, range + (nextRange - range) * f), height + (nextHeight - height) * f]);
+  }));
+}
+
+/** "about halfway up the sky", from degrees above the horizon. */
+export const heightInSky = (degrees: number) =>
+  degrees < 27 ? 'about a quarter of the way up the sky' : degrees < 40 ? 'about a third of the way up the sky'
+    : degrees < 60 ? 'about halfway up the sky' : 'nearly overhead';
+
 /** "Look northwest around 5:51 PM. It should glow for about 3 minutes, as it heads south, …" */
 export function describeSighting(s: Sighting, clock: (ms: number) => string): string {
   const minutes = Math.max(1, Math.round(s.visibleMs / 60_000));
   const heading = compass(s.bearing) === compass(s.endBearing) ? '' : ` as it heads ${compass(s.endBearing)}`;
   const height = s.elevation < 15 ? 'staying low, so find an open view'
-    : `climbing ${s.elevation < 27 ? 'about a quarter of the way up the sky' : s.elevation < 40 ? 'about a third of the way up the sky' : s.elevation < 60 ? 'about halfway up the sky' : 'nearly overhead'}`;
+    : `climbing ${heightInSky(s.elevation)}`;
   return `Look ${compass(s.bearing)} around ${clock(s.start)}. The plume should glow for about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}${heading}, ${height}.`;
 }
 

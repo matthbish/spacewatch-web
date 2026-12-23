@@ -18,6 +18,8 @@ export default defineConfig({
     // The PWA spec opts back in explicitly.
     serviceWorkers: 'block',
     trace: 'retain-on-failure',
+    // CI machines have no graphics chip; this lets Chromium draw the globe on the processor.
+    launchOptions: { args: ['--enable-unsafe-swiftshader'] },
   },
   projects: [
     { name: 'mobile', use: { ...devices['Pixel 7'] } },

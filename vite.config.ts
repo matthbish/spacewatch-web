@@ -29,7 +29,9 @@ function serviceWorker(): Plugin {
       const publicFiles = listFiles('public')
         .map((p) => relative('public', p).replaceAll('\\', '/'))
         .filter((p) => p !== 'og-image.png' && p !== 'robots.txt');
-      const files = [...new Set(['./', 'index.html', ...Object.keys(bundle), ...publicFiles])].sort();
+      // The globe's photos are bigger than the rest of the app, and it needs a connection anyway.
+      const built = Object.keys(bundle).filter((p) => !/earth-(day|night)/.test(p));
+      const files = [...new Set(['./', 'index.html', ...built, ...publicFiles])].sort();
       const version = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
       const source = readFileSync('src/sw-template.js', 'utf8')
         .replace('__PRECACHE__', JSON.stringify(files))
@@ -42,10 +44,11 @@ function serviceWorker(): Plugin {
 export default defineConfig({
   base,
   plugins: [preact(), serviceWorker()],
+  worker: { format: 'es' },
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   test: {
     environment: 'jsdom',
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
     setupFiles: ['src/test-setup.ts'],
   },
 });

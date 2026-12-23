@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Launch } from './domain';
 import {
-  type Place, compass, distanceKm, describeSighting, explainNoCandidates, formatDistance, jellyfishFootprint, jellyfishCandidates, jellyfishVerdict,
+  type Place, compass, distanceKm, describeSighting, explainNoCandidates, flightPaths, formatDistance, jellyfishFootprint, jellyfishCandidates, jellyfishVerdict,
   sunElevation,
 } from './jellyfish';
 import { launch } from './test-fixtures';
@@ -122,6 +122,21 @@ describe('footprint', () => {
     ['with only a date', at('2022-05-06T00:00:00Z', { netPrecision: 'DAY' })],
     ['from a site whose flight direction is a guess', at('2022-05-06T09:42:00Z', { padLat: 28.2, padLon: 102 })],
   ])('is nothing for a launch %s', (_, l) => expect(jellyfishFootprint(l)).toBeNull());
+});
+
+describe('flight paths', () => {
+  it('climb from the pad to orbit, one line per plausible direction', () => {
+    const [path] = flightPaths(at('2022-05-06T09:42:00Z', { missionType: 'Resupply' }))!;
+    expect(path[0]).toEqual([expect.closeTo(CAPE.padLat, 6), expect.closeTo(CAPE.padLon, 6), 0]);
+    const heights = path.map((p) => p[2]);
+    expect(heights).toEqual([...heights].sort((a, b) => a - b));
+    expect(heights[heights.length - 1]).toBeGreaterThan(150);
+    expect(flightPaths(at('2022-05-06T09:42:00Z'))).toHaveLength(3);
+  });
+  it('are not guessed at for an unfamiliar site', () => {
+    expect(flightPaths(at('2022-05-06T09:42:00Z', { padLat: 28.2, padLon: 102 }))).toBeNull();
+    expect(flightPaths(at('2022-05-06T09:42:00Z', { padLat: null }))).toBeNull();
+  });
 });
 
 describe('candidate list', () => {

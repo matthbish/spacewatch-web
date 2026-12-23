@@ -1,0 +1,306 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { HOUR, dto, isMobile, mockApi, seedStorage } from './helpers';
+
+const orbits = JSON.parse(readFileSync('src/globe/test-orbits.json', 'utf8')) as Record<string, unknown>;
+const NOW = Date.parse('2026-12-24T00:00:00Z');
+const winterville = { name: 'Winterville, NC', lat: 35.53, lon: -77.4 };
+
+async function open(page: Page, opts: { place?: object | null; fail?: () => boolean; now?: number } = {}) {
+  const requested: string[] = [];
+  await page.clock.install({ time: opts.now ?? NOW });
+  const cape = (id: string, mission: string, offset: number, type: string) => {
+    const d = dto({ id, mission, rocketId: 164, rocket: 'Falcon 9 Block 5', providerId: 121, provider: 'SpaceX', location: 'Cape Canaveral SFS, FL, USA', country: 'USA', netOffsetMs: offset }, NOW);
+    return { ...d, net_precision: { abbrev: 'MIN' }, mission: { ...d.mission, type }, pad: { ...d.pad, latitude: 28.56, longitude: -80.58 } };
+  };
+  await mockApi(page, { body: { results: [cape('crs', 'CRS-99', 9 * HOUR, 'Resupply'), cape('star', 'Starlink Group 99', 30 * HOUR, 'Communications')] } });
+  await page.route('https://raw.githubusercontent.com/**', (route) => {
+    const file = route.request().url().split('/').pop()!.replace('.json', '');
+    requested.push(file);
+    return opts.fail?.() ? route.fulfill({ status: 503, body: '' })
+      : route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: JSON.stringify(orbits[file]) });
+  });
+  if (opts.place !== null) await seedStorage(page, { 'spacewatch.place': opts.place ?? winterville });
+  await page.goto('./#/globe');
+  return requested;
+}
+const canvas = (page: Page) => page.getByTestId('globe-canvas');
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const drawn = (page: Page, n: number) => expect(canvas(page)).toHaveAttribute('data-drawn', String(n));
+
+test('is only reachable by typing its address', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Around Earth' })).toBeVisible();
+  await expect(page).toHaveTitle('Around Earth · SpaceWatch');
+  for (const route of ['#/', '#/favorites', '#/settings', '#/support', '#/launch/crs']) {
+    await page.goto(`./${route}`);
+    await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Around Earth');
+    await expect(page.locator('a[href*="globe"]')).toHaveCount(0);
+  }
+});
+
+test('the rest of the app never downloads any of it', async ({ page }) => {
+  const urls: string[] = [];
+  page.on('request', (r) => urls.push(r.url()));
+  await mockApi(page);
+  await page.goto('./');
+  await expect(page.getByTestId('launch-card').first()).toBeVisible();
+  expect(urls.filter((u) => /Globe|worker|earth-|githubusercontent/.test(u))).toEqual([]);
+});
+
+test('starts with stations, bright satellites, and GPS, and adds the rest when asked', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const requested = await open(page);
+  await drawn(page, 12);
+  await expect(canvas(page)).toHaveAttribute('data-photos', 'ready');
+  expect(requested).toEqual(['core']);
+
+  await button(page, 'Show').click();
+  await expect(page.getByText('11,138')).toBeVisible();
+  const starlink = page.getByRole('switch', { name: 'Starlink' });
+  await expect(starlink).not.toBeChecked();
+  await starlink.click();
+  await expect(starlink).toBeChecked();
+  await drawn(page, 15);
+  await page.getByRole('switch', { name: 'Space junk' }).click();
+  await drawn(page, 17);
+  await starlink.click();
+  await expect(starlink).not.toBeChecked();
+  await drawn(page, 14);
+  await starlink.click();
+  await drawn(page, 17);
+  expect(requested).toEqual(['core', 'starlink', 'debris']);
+  expect(errors).toEqual([]);
+});
+
+test('finds the space station by name and says what it is, who is there, and when to look up', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  await button(page, 'Search').click();
+  await page.getByLabel('Satellite name').fill('international');
+  await button(page, 'International Space Station').click();
+  const panel = page.getByRole('region', { name: 'International Space Station' });
+  await expect(panel).toContainText('Height2');
+  await expect(panel).toContainText(/17,1\d0 miles an hour/);
+  await expect(panel).toContainText('Every 93 minutes');
+  await expect(panel).toContainText('Launched1998');
+  await expect(panel).toContainText('Soyuz-MS 29');
+  await expect(panel).not.toContainText('NAUKA');
+  await expect(panel.getByTestId('next-pass')).toContainText('Tuesday, Dec 29 at 11:06 AM. Look north for a bright dot moving east.');
+
+  // It swings around to face the station, whose label can then be tapped.
+  await expect(button(page, 'ISS')).toBeVisible();
+  await button(page, 'Close').click();
+  await expect(panel).toHaveCount(0);
+  await expect(canvas(page)).toBeFocused();
+  await button(page, 'ISS').click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+});
+
+test('results stay above the phone keyboard, and Go picks the first', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  await button(page, 'Search').click();
+  const field = page.getByLabel('Satellite name');
+  await expect(field).toBeFocused();
+  await field.fill('hubble');
+  const covered = 300;
+  await page.evaluate((px) => {
+    Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: innerHeight - px });
+    window.visualViewport!.dispatchEvent(new Event('resize'));
+  }, covered);
+  const result = button(page, 'Hubble Space Telescope');
+  await expect.poll(async () => {
+    const box = (await result.boundingBox())!;
+    return box.y + box.height;
+  }).toBeLessThanOrEqual(page.viewportSize()!.height - covered);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Hubble Space Telescope' })).toBeVisible();
+  await expect(button(page, 'Show')).toBeVisible();
+});
+
+test('without a location, it offers to set one instead of guessing', async ({ page }) => {
+  await open(page, { place: null });
+  await drawn(page, 12);
+  await button(page, 'Search').click();
+  await page.getByLabel('Satellite name').fill('hubble');
+  await button(page, 'Hubble Space Telescope').click();
+  await page.getByRole('link', { name: 'Set your location to find out when' }).click();
+  await expect(page.getByRole('heading', { name: 'Your location' })).toBeFocused();
+});
+
+test('a tap picks what is under it', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  await button(page, 'Search').click();
+  await page.getByLabel('Satellite name').fill('hubble');
+  await button(page, 'Hubble Space Telescope').click();
+  const ring = page.locator('.globe-mark--ring');
+  const position = () => ring.evaluate((e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, shown: getComputedStyle(e).visibility }; });
+  await expect.poll(async () => (await position()).shown).toBe('visible');
+  await page.waitForTimeout(1500);
+  const { x, y } = await position();
+  await button(page, 'Close').click();
+  await page.waitForTimeout(800);
+
+  // Closing the panel recenters the globe on phones, so look for it straight up or down from there.
+  let hit = false;
+  for (let dy = 0; dy <= 320 && !hit; dy += 14) {
+    await page.mouse.click(x, y + dy);
+    hit = await page.getByRole('region', { name: 'Hubble Space Telescope' }).isVisible();
+  }
+  expect(hit).toBe(true);
+});
+
+test('keys and buttons turn and zoom it too', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  const label = page.locator('.globe-mark--place');
+  const at = () => label.evaluate((e) => `${getComputedStyle(e).visibility} ${(e as HTMLElement).style.transform}`);
+  const before = await at();
+  await canvas(page).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(at).not.toBe(before);
+  const turned = await at();
+  await button(page, 'Zoom in').click();
+  await expect.poll(at).not.toBe(turned);
+});
+
+test('drag turns the globe without selecting anything', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  const label = page.locator('.globe-mark--place');
+  await expect(label).toHaveCSS('visibility', 'visible');
+  const x = () => label.evaluate((e) => e.getBoundingClientRect().x);
+  const start = await x();
+  const box = (await canvas(page).boundingBox())!;
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 80, cy, { steps: 8 });
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await expect.poll(async () => (await x()) - start).toBeGreaterThan(50);
+  expect((await x()) - start).toBeLessThan(110);
+  await expect(page.locator('.globe-panel')).toHaveCount(0);
+});
+
+test('lights up where a recent launch went', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  await button(page, 'Launches').click();
+  await page.getByRole('list', { name: 'Recent launches' }).getByRole('button', { name: /Amazon Leo \(LF-04\)/ }).click();
+  const panel = page.getByRole('region', { name: 'Amazon Leo (LF-04)' });
+  await expect(panel).toContainText('Falcon 9 Block 5 · Launched Dec 19');
+  await expect(panel).toContainText('6 objects from this launch are in orbit');
+  await expect(panel).toContainText('KUIPER-00736');
+});
+
+test('shows where the next launches will fly', async ({ page }) => {
+  await open(page);
+  await button(page, 'Launches').click();
+  const list = page.getByRole('list', { name: 'Upcoming launches' });
+  await list.getByRole('button', { name: /CRS-99/ }).click();
+  await expect(page.getByText('Launch site', { exact: true })).toBeVisible();
+  await expect(page.getByText('The line is its estimated path to orbit.')).toBeVisible();
+  await button(page, 'Launches').click();
+  await list.getByRole('button', { name: /Starlink Group 99/ }).click();
+  await expect(page.getByText('The lines are the ways it could fly to orbit.')).toBeVisible();
+  await page.getByRole('link', { name: 'Launch details' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Starlink Group 99' })).toBeVisible();
+});
+
+test('time can be sped up, and comes back to now', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  await expect(page.getByTestId('globe-clock')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Live/ }).click();
+  await page.getByRole('button', { name: /^1 min\/s/ }).click();
+  const clock = page.getByTestId('globe-clock');
+  await expect.poll(async () => {
+    const text = (await clock.textContent())!;
+    return Date.parse(`${text.replace(/^\w+, /, '').replace(/, (\d+:)/, ' 2026 $1')} UTC`) - NOW;
+  }, { timeout: 15_000 }).toBeGreaterThan(20 * 60_000);
+  await drawn(page, 12);
+  await page.getByRole('button', { name: /^10 min\/s/ }).click();
+  await expect(clock).toHaveCount(0);
+});
+
+test('says so when positions cannot be loaded, and recovers', async ({ page }) => {
+  let down = true;
+  await open(page, { fail: () => down });
+  await expect(page.getByText("Couldn't load satellite positions.")).toBeVisible();
+  down = false;
+  await button(page, 'Try again').click();
+  await drawn(page, 12);
+  await expect(page.getByText("Couldn't load satellite positions.")).toHaveCount(0);
+});
+
+test('admits when the orbits are old', async ({ page }) => {
+  await open(page, { now: NOW + 9 * 24 * HOUR });
+  await button(page, 'Show').click();
+  await expect(page.getByText(/positions may be off/)).toBeVisible();
+});
+
+test('comes back after the phone takes away its graphics memory', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  await canvas(page).evaluate(async (c: HTMLCanvasElement) => {
+    const extension = c.getContext('webgl2')!.getExtension('WEBGL_lose_context')!;
+    const event = (name: string) => new Promise((done) => c.addEventListener(name, done, { once: true }));
+    const lost = event('webglcontextlost');
+    extension.loseContext();
+    await lost;
+    c.dataset.drawn = 'gone';
+    const restored = event('webglcontextrestored');
+    setTimeout(() => extension.restoreContext(), 50);
+    await restored;
+  });
+  await drawn(page, 12);
+});
+
+test('explains itself on a device without 3D graphics', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      return type === 'webgl2' ? null : (original as (...a: unknown[]) => unknown).call(this, type, ...rest);
+    } as typeof original;
+  });
+  await open(page);
+  await expect(page.getByRole('heading', { name: "The globe can't be shown here" })).toBeVisible();
+  await button(page, 'Back').click();
+  await expect(page.getByTestId('launch-card').first()).toBeVisible();
+});
+
+test('leaving and returning starts cleanly', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page);
+  for (let i = 0; i < 4; i++) {
+    await drawn(page, 12);
+    await page.goto('./#/favorites');
+    await expect(page.getByRole('heading', { level: 1, name: 'Favorites' })).toBeVisible();
+    await expect(canvas(page)).toHaveCount(0);
+    await page.goto('./#/globe');
+  }
+  await drawn(page, 12);
+  expect(errors).toEqual([]);
+});
+
+test('fits small phones: every control on screen and big enough to tap', async ({ page }, info) => {
+  test.skip(!isMobile(info), 'mobile layout');
+  for (const width of [320, 360, 412]) {
+    await page.setViewportSize({ width, height: 640 });
+    if (width === 320) await open(page);
+    for (const name of ['Show', 'Launches', 'Search', 'Zoom in', 'Zoom out']) {
+      const box = (await button(page, name).boundingBox())!;
+      expect(box.x, `${name} at ${width}`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${name} at ${width}`).toBeLessThanOrEqual(width);
+      expect(Math.min(box.width, box.height), `${name} at ${width}`).toBeGreaterThanOrEqual(43);
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
