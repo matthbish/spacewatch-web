@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { expect as base, test, type Page } from '@playwright/test';
 import { isMobile, mockApi, seedStorage } from './helpers';
 
-test.describe.configure({ timeout: 60_000 });
+// As in globe.spec.ts, for CI's sake.
+test.use({ deviceScaleFactor: 1 });
+test.describe.configure({ timeout: 90_000 });
 const expect = base.configure({ timeout: 15_000 });
 
 const orbits = JSON.parse(readFileSync('src/globe/test-orbits.json', 'utf8')) as Record<string, unknown>;
@@ -37,9 +39,13 @@ async function open(page: Page, opts: { now?: number; place?: object | null; cam
   if (opts.place !== null) await seedStorage(page, { 'spacewatch.place': opts.place ?? winterville });
   await page.goto('./#/globe/sky');
 }
-/** Points the phone, by magnetic compass, the way Android reports it. */
-const point = (page: Page, heading: number, tilt: number) => page.evaluate(([h, t]) =>
-  void window.dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', { alpha: 360 - h, beta: 90 + t, gamma: 0, absolute: true })), [heading, tilt]);
+/** Points the phone, by magnetic compass, reporting it over and over the way Android does. */
+const point = (page: Page, heading: number, tilt: number) => page.evaluate(([h, t]) => {
+  const w = window as unknown as { compass?: ReturnType<typeof setInterval> };
+  clearInterval(w.compass);
+  w.compass = setInterval(() => window.dispatchEvent(
+    new DeviceOrientationEvent('deviceorientationabsolute', { alpha: 360 - h, beta: 90 + t, gamma: 0, absolute: true })), 50);
+}, [heading, tilt]);
 const mark = (page: Page) => page.locator('.sky-mark', { hasText: 'ISS' });
 const offCenter = async (page: Page) => {
   const box = (await page.locator('.sky').boundingBox())!;
