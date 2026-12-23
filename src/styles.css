@@ -245,39 +245,11 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
   line-height: 28px;
   font-weight: 600;
   padding: 0 8px;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.page-header--center /*
- * Indeterminate progress: a short segment gliding along a faint 2px track. With reduced motion the
- * segment stays put and fills the track instead, so the signal never depends on movement.
- */
-.page-header__progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--primary) 18%, transparent);
-}
-.page-header__progress::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 40%;
-  background: var(--primary);
-  animation: progress-glide 1.2s var(--ease) infinite;
-}
-@keyframes progress-glide {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(250%); }
-}
-
-.page-header__title { text-align: center; }
 .page-header__actions { display: flex; align-items: center; }
 .page-header--center::before { content: ''; flex: none; width: 0; }
 .page-header--center:has(.page-header__actions > :nth-child(1))::before { width: 48px; }
@@ -285,35 +257,7 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 
 @media (min-width: 840px) {
   .page-header { min-height: 88px; }
-  .page-header--center /*
- * Indeterminate progress: a short segment gliding along a faint 2px track. With reduced motion the
- * segment stays put and fills the track instead, so the signal never depends on movement.
- */
-.page-header__progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--primary) 18%, transparent);
-}
-.page-header__progress::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 40%;
-  background: var(--primary);
-  animation: progress-glide 1.2s var(--ease) infinite;
-}
-@keyframes progress-glide {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(250%); }
-}
-
-.page-header__title { text-align: left; font-size: 28px; line-height: 36px; }
+  .page-header__title { text-align: left; font-size: 28px; line-height: 36px; }
   .page-header--center::before { display: none; }
 }
 
