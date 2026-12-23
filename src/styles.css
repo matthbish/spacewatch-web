@@ -659,6 +659,7 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
   background: var(--surface-container-low);
 }
 .location-form input::placeholder { color: var(--on-surface-variant); opacity: 1; }
+.location-form__actions { display: flex; flex-wrap: wrap; column-gap: 24px; }
 .location-form__error { font-size: 13px; line-height: 18px; color: var(--on-error-container); }
 
 /* ---- Settings --------------------------------------------------------------------------------- */

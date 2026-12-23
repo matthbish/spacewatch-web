@@ -1,5 +1,5 @@
 import { GEOCODE_URL, PLACE_SEARCH_URL } from './config';
-import type { Place } from './jellyfish';
+import { DEVICE_PLACE_NAME, type Place } from './jellyfish';
 
 /** About a kilometer: far finer than the forecast needs, too coarse to be a home address. */
 const round = (degrees: number) => Math.round(degrees * 100) / 100;
@@ -96,7 +96,7 @@ export function currentPlace(): Promise<Place> {
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => resolve({ name: 'your location', lat: round(coords.latitude), lon: round(coords.longitude) }),
+      ({ coords }) => resolve({ name: DEVICE_PLACE_NAME, lat: round(coords.latitude), lon: round(coords.longitude) }),
       (e) => reject(new LocationError(e.code === 1
         ? 'Location access is blocked for this site. Type a place instead.'
         : "Couldn't get your location. Type a place instead.")),

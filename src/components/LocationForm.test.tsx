@@ -1,10 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getState, reloadFromStorage } from '../store';
+import { getState, reloadFromStorage, setPlace } from '../store';
 import { LocationForm } from './LocationForm';
 
 const result = { name: 'Winterville', latitude: 35.52905, longitude: -77.40108, country: 'United States', country_code: 'US', admin1: 'North Carolina' };
 const respond = (body: unknown, status = 200) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status })));
+
+const field = () => screen.getByLabelText<HTMLInputElement>(/City, ZIP code/);
 
 function search(text: string) {
   fireEvent.input(screen.getByLabelText(/City, ZIP code/), { target: { value: text } });
@@ -43,6 +45,8 @@ it('uses the device location without sending it anywhere', async () => {
   render(<LocationForm />);
   fireEvent.click(screen.getByRole('button', { name: 'Use my current location' }));
   await waitFor(() => expect(getState().place).toEqual({ name: 'your location', lat: 28.54, lon: -81.38 }));
+  await waitFor(() => expect(field().value).toBe('Current location'));
+  fireEvent.submit(screen.getByTestId('location-form'));
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -53,4 +57,16 @@ it('tells its container once a place is saved', async () => {
   expect(document.activeElement).toBe(screen.getByLabelText(/City, ZIP code/));
   search('28590');
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+});
+
+it('shows the matched place in the field, starts from the saved one, and clears on Remove', async () => {
+  respond({ results: [result] });
+  setPlace({ name: 'Orlando, FL', lat: 28.54, lon: -81.38 });
+  render(<LocationForm />);
+  expect(field().value).toBe('Orlando, FL');
+  search('28590');
+  await waitFor(() => expect(field().value).toBe('Winterville, NC'));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Winterville, NC' }));
+  expect(field().value).toBe('');
+  expect(getState().place).toBeNull();
 });

@@ -25,8 +25,9 @@ export interface Sighting {
 }
 export type Verdict = { visible: true; sighting: Sighting } | { visible: false; reason: NoReason; distanceKm: number | null };
 
-/** A device location has no name, so it's stored as "your location" to read well mid-sentence. */
-export const capitalize = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+/** A device location has no place name; this one reads well mid-sentence ("Not from your location"). */
+export const DEVICE_PLACE_NAME = 'your location';
+export const placeLabel = (place: Place) => (place.name === DEVICE_PLACE_NAME ? 'Current location' : place.name);
 
 const EARTH_KM = 6371;
 const RAD = Math.PI / 180;

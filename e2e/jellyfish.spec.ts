@@ -100,7 +100,7 @@ test('details without a sighting say why in one quiet row', async ({ page }) => 
 test('a location can be removed in Settings, and details link back to set one', async ({ page }) => {
   await open(page, './#/settings', { place: orlando });
   await page.getByRole('button', { name: 'Remove Orlando, FL' }).click();
-  await expect(page.getByTestId('saved-place')).toHaveCount(0);
+  await expect(page.getByLabel('City, ZIP code, or address')).toHaveValue('');
   await page.goto('./#/launch/dawn');
   await page.getByRole('link', { name: 'Set your location to check' }).click();
   await expect(page.getByRole('heading', { name: 'Your location' })).toBeFocused();
@@ -113,4 +113,17 @@ test('a favorited candidate is starred in place, not listed twice', async ({ pag
   await expect(page.getByRole('button', { name: 'Unfavorite Starlink Group 4-17' })).toHaveCount(1);
   await expect(page.getByTestId('launch-card')).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'No favorites yet' })).toHaveCount(0);
+});
+
+test('using the current location fills in the field', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 28.5383, longitude: -81.3792 });
+  await open(page, './#/settings');
+  await page.getByRole('button', { name: 'Use my current location' }).click();
+  await expect(page.getByLabel('City, ZIP code, or address')).toHaveValue('Current location');
+  await page.reload();
+  await expect(page.getByLabel('City, ZIP code, or address')).toHaveValue('Current location');
+  await page.goto('./#/favorites');
+  await expect(page.getByRole('button', { name: 'Change location from your location' })).toHaveText('Current location');
+  await expect(page.getByTestId('launch-card')).toHaveCount(1);
 });

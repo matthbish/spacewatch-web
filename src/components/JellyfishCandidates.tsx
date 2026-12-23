@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../icons';
-import { capitalize, explainNoCandidates, jellyfishCandidates, sightingFor } from '../jellyfish';
+import { explainNoCandidates, jellyfishCandidates, placeLabel, sightingFor } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
 import { type State, isFavorite, setFavorite } from '../store';
 import { LaunchCard } from './LaunchCard';
@@ -27,7 +27,7 @@ export function JellyfishCandidates({ state: s, now }: { state: State; now: numb
         {place && (
           <button ref={placeButton} type="button" class="text-button jellyfish__place" aria-expanded={editing}
             aria-label={`Change location from ${place.name}`} onClick={() => setEditing(!editing)}>
-            <Icon name="locationOn" /><span>{capitalize(place.name)}</span>
+            <Icon name="locationOn" /><span>{placeLabel(place)}</span>
           </button>
         )}
       </div>

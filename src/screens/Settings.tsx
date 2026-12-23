@@ -4,11 +4,10 @@ import { LocationForm } from '../components/LocationForm';
 import { PageHeader } from '../components/PageHeader';
 import { APP_VERSION, CACHE_TTL_HOURS, NEAR_LAUNCH_TTL_HOURS, REPO_URL } from '../config';
 import { formatLastUpdated } from '../domain';
-import { capitalize } from '../jellyfish';
 import type { SettingsSection } from '../router';
 import { INSTALL_STEPS, installPlatform, promptInstall } from '../install';
 import { needsHomeScreenInstall, requestPermission, usePermission } from '../notifications';
-import { type Settings, type ThemeMode, refreshNow, setPlace, updateSettings, useStore } from '../store';
+import { type Settings, type ThemeMode, refreshNow, updateSettings, useStore } from '../store';
 
 function Toggle({ id, title, subtitle, checked, onChange, nested = false }: {
   id: string;
@@ -112,7 +111,6 @@ const THEMES: [ThemeMode, string][] = [['SYSTEM', 'System'], ['LIGHT', 'Light'],
 
 export function SettingsScreen({ section }: { section?: SettingsSection }) {
   const settings = useStore((s) => s.settings);
-  const place = useStore((s) => s.place);
   const lastRefresh = useStore((s) => s.lastRefresh);
   const refreshing = useStore((s) => s.refreshing || s.manualRefreshing);
   const set = (patch: Partial<Settings>) => updateSettings(patch);
@@ -174,12 +172,6 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
           <p class="setting-copy">
             Finds launches that could look like a glowing jellyfish from where you are.
           </p>
-          {place && (
-            <div class="setting-row" data-testid="saved-place">
-              <div class="setting-row__text"><span>{capitalize(place.name)}</span></div>
-              <button type="button" class="text-button" aria-label={`Remove ${place.name}`} onClick={() => setPlace(null)}>Remove</button>
-            </div>
-          )}
           <LocationForm />
         </Section>
 
