@@ -1,15 +1,26 @@
 import { type Pose, poseFrom } from './sky';
 
 interface CompassEvent extends DeviceOrientationEvent { webkitCompassHeading?: number }
-type AskFirst = { requestPermission?: () => Promise<'granted' | 'denied'> };
+type AskFirst = { requestPermission?: (compassToo: boolean) => Promise<'granted' | 'denied'> };
 
-const askFirst = () => (typeof DeviceOrientationEvent === 'undefined' ? undefined : (DeviceOrientationEvent as unknown as AskFirst).requestPermission);
-/** iPhones only allow this from a tap, so the screen can't start by itself there. */
-export const needsTap = () => askFirst() !== undefined;
+/**
+ * Asks to read motion, where browsers want asking: iPhones always, and newer Chrome, which sends
+ * nothing until asked. A refusal isn't final, since some browsers refuse here and still report.
+ */
 export async function allowMotion(): Promise<boolean> {
-  const ask = askFirst();
-  if (!ask) return true;
-  return (await ask.call(DeviceOrientationEvent).catch(() => 'denied')) === 'granted';
+  const source = typeof DeviceOrientationEvent === 'undefined' ? undefined : (DeviceOrientationEvent as unknown as AskFirst);
+  if (!source?.requestPermission) return true;
+  return (await source.requestPermission(true).catch(() => 'denied')) === 'granted';
+}
+
+/** Whether everything the camera view needs was already allowed, so it can start without a tap. */
+export async function allowedBefore(): Promise<boolean> {
+  try {
+    const states = await Promise.all(['camera', 'accelerometer', 'magnetometer'].map((name) => navigator.permissions.query({ name: name as PermissionName })));
+    return states.every((p) => p.state === 'granted');
+  } catch {
+    return false;
+  }
 }
 
 const NO_COMPASS_MS = 4_000;

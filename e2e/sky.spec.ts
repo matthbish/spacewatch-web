@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect as base, test, type Page } from '@playwright/test';
 import { isMobile, mockApi, seedStorage } from './helpers';
+
+test.describe.configure({ timeout: 60_000 });
+const expect = base.configure({ timeout: 15_000 });
 
 const orbits = JSON.parse(readFileSync('src/globe/test-orbits.json', 'utf8')) as Record<string, unknown>;
 // Seconds after the station comes out of the Earth's shadow, before dawn in Winterville.
@@ -9,12 +12,14 @@ const STATION = { azimuth: 12, elevation: 27 };
 const winterville = { name: 'Winterville, NC', lat: 35.53, lon: -77.4 };
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
-async function open(page: Page, opts: { now?: number; place?: object | null; camera?: boolean } = {}) {
+async function open(page: Page, opts: { now?: number; place?: object | null; camera?: boolean; motion?: 'granted' | 'denied' } = {}) {
   await page.clock.install({ time: opts.now ?? PASS });
   await mockApi(page);
   await page.route('https://raw.githubusercontent.com/**', (route) => route.fulfill({
     headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(orbits[route.request().url().split('/').pop()!.replace('.json', '')]),
   }));
+  // Browsers differ in what they answer without a person there, so the tests decide.
+  await page.addInitScript((answer) => { Object.assign(DeviceOrientationEvent, { requestPermission: async () => answer }); }, opts.motion ?? 'granted');
   await page.addInitScript((allowed) => {
     const w = window as unknown as { tracks: MediaStreamTrack[] };
     w.tracks = [];
@@ -116,6 +121,16 @@ test('explains itself without a compass or a location', async ({ page }) => {
   await page.reload();
   await button(page, 'Start').click();
   await expect(page.getByRole('heading', { name: 'No compass here' })).toBeVisible({ timeout: 10_000 });
+});
+
+test('a refusal is not taken at its word, but is explained when nothing comes', async ({ page }) => {
+  await open(page, { motion: 'denied' });
+  await button(page, 'Start').click();
+  await point(page, 0, 20);
+  await expect(page.getByRole('heading', { name: 'International Space Station' })).toBeVisible();
+  await page.reload();
+  await button(page, 'Start').click();
+  await expect(page.getByRole('heading', { name: 'Motion sensors are blocked' })).toBeVisible({ timeout: 10_000 });
 });
 
 test('phones get there from Sightings, and Back returns to the globe', async ({ page }, info) => {

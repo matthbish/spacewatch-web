@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { allowMotion, needsTap, watchPose } from './orientation';
+import { allowMotion, allowedBefore, watchPose } from './orientation';
 import { type Pose, azimuthOf } from './sky';
 
 const send = (type: string, values: object) => window.dispatchEvent(Object.assign(new Event(type), values));
@@ -38,11 +38,23 @@ it('reports a device with no compass, including ones that send empty or northles
   stop();
 });
 
-it('asks for permission only where the browser wants it', async () => {
+it('asks for the compass too, only where the browser wants asking', async () => {
   vi.stubGlobal('DeviceOrientationEvent', class {});
-  expect(needsTap()).toBe(false);
   expect(await allowMotion()).toBe(true);
-  vi.stubGlobal('DeviceOrientationEvent', class { static requestPermission = async () => 'denied'; });
-  expect(needsTap()).toBe(true);
-  expect(await allowMotion()).toBe(false);
+  const ask = vi.fn().mockResolvedValueOnce('granted').mockResolvedValueOnce('denied').mockRejectedValueOnce(new Error('needs a tap'));
+  vi.stubGlobal('DeviceOrientationEvent', class { static requestPermission = ask; });
+  expect([await allowMotion(), await allowMotion(), await allowMotion()]).toEqual([true, false, false]);
+  expect(ask).toHaveBeenCalledWith(true);
+});
+
+it('starts by itself only when everything was allowed before', async () => {
+  const answer = (states: Record<string, string>) => vi.stubGlobal('navigator', {
+    permissions: { query: async ({ name }: { name: string }) => { if (!states[name]) throw new TypeError(name); return { state: states[name] }; } },
+  });
+  answer({ camera: 'granted', accelerometer: 'granted', magnetometer: 'granted' });
+  expect(await allowedBefore()).toBe(true);
+  answer({ camera: 'granted', accelerometer: 'granted', magnetometer: 'prompt' });
+  expect(await allowedBefore()).toBe(false);
+  answer({ camera: 'granted' });
+  expect(await allowedBefore()).toBe(false);
 });

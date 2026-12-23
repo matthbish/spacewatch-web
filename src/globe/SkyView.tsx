@@ -9,7 +9,7 @@ import { paths } from '../router';
 import { setPlace, showToast, useStore } from '../store';
 import type { Vec3 } from './math';
 import { type CoreData, loadCore, locate, toSatrec } from './orbits';
-import { allowMotion, needsTap, watchPose } from './orientation';
+import { allowMotion, allowedBefore, watchPose } from './orientation';
 import { isDark, isLit, sightingsByDay } from './passes';
 import { type Seen, dayName, isEasy, pair, shortName, targets } from './sightings';
 import {
@@ -46,6 +46,7 @@ export function SkyView() {
   const [offline, setOffline] = useState(false);
   const [started, setStarted] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [refused, setRefused] = useState(false);
   const [locating, setLocating] = useState(false);
 
   const load = () => { setOffline(false); loadCore().then(setCore, () => setOffline(true)); };
@@ -53,9 +54,15 @@ export function SkyView() {
 
   // Asked and allowed before: go straight in.
   useEffect(() => {
-    if (needsTap()) return;
-    navigator.permissions?.query({ name: 'camera' as PermissionName }).then((p) => { if (p.state === 'granted') setStarted(true); }, () => {});
+    let current = true;
+    void allowedBefore().then((allowed) => { if (allowed && current) void start(); });
+    return () => { current = false; };
   }, []);
+
+  async function start() {
+    setRefused(!(await allowMotion()));
+    setStarted(true);
+  }
 
   async function findMe() {
     setLocating(true);
@@ -69,7 +76,10 @@ export function SkyView() {
   }
 
   if (missing) {
-    return <MessageState icon="explore" title="No compass here" body="This needs a phone with a compass, in a browser that shares it. Chrome on Android works best." />;
+    return refused ? (
+      <MessageState icon="explore" title="Motion sensors are blocked"
+        body="Pointing at the sky needs them. Allow motion sensors for this site in your browser's site settings, then reload." />
+    ) : <MessageState icon="explore" title="No compass here" body="This needs a phone with a compass, in a browser that shares it. Chrome on Android works best." />;
   }
   if (offline) {
     return (
@@ -90,7 +100,7 @@ export function SkyView() {
     return (
       <MessageState icon="camera" title="Point your phone at the sky"
         body="Satellites, planets, and bright stars are labeled where they are. It uses your camera and compass; the video never leaves your phone.">
-        <button type="button" class="button" onClick={() => { void allowMotion().then((ok) => (ok ? setStarted(true) : setMissing(true))); }}>Start</button>
+        <button type="button" class="button" onClick={() => void start()}>Start</button>
       </MessageState>
     );
   }
