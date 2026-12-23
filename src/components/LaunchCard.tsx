@@ -1,4 +1,4 @@
-import { type Launch, formatClock, formatNet, hasClockTime, hasPassed, isSoon } from '../domain';
+import { type Launch, formatClock, formatNet, hasClockTime, hasPassed, isFinal, isSoon } from '../domain';
 import { Icon } from '../icons';
 import { type Sighting, compass } from '../jellyfish';
 import { paths } from '../router';
@@ -18,10 +18,11 @@ export function LaunchCard({ launch, isFavorite, onToggleFavorite, now = Date.no
   sighting?: Sighting | null;
 }) {
   const passed = hasPassed(launch, now);
+  const showing = sighting !== null && !isFinal(launch.status) && now < sighting.end;
   const soon = isSoon(launch, now);
   const primary = launch.rocketName ?? launch.missionName;
   return (
-    <article class={`launch-card${soon ? ' is-soon' : ''}${passed ? ' is-past' : ''}`} data-testid="launch-card">
+    <article class={`launch-card${soon ? ' is-soon' : ''}${passed && !showing ? ' is-past' : ''}`} data-testid="launch-card">
       <a class="launch-card__link" href={paths.launch(launch.id)} aria-label={`${primary}${launch.rocketName ? `, ${launch.missionName}` : ''}`} />
       <div class="launch-card__body">
         <div class="launch-card__head">
@@ -32,7 +33,7 @@ export function LaunchCard({ launch, isFavorite, onToggleFavorite, now = Date.no
           <FavoriteButton isFavorite={isFavorite} onToggle={onToggleFavorite} label={launch.missionName} />
         </div>
         {launch.rocketName && <p class="launch-card__mission">{launch.missionName}</p>}
-        {sighting && !passed && (
+        {showing && (
           <p class="launch-card__jellyfish" data-testid="jellyfish-line">
             {sighting.chance === 'LIKELY' ? 'Likely jellyfish' : 'Possible jellyfish'} · look {compass(sighting.bearing)} around {formatClock(sighting.start)}
           </p>
@@ -43,8 +44,8 @@ export function LaunchCard({ launch, isFavorite, onToggleFavorite, now = Date.no
           </div>
           <div class="launch-card__time">
             <StatusLabel status={launch.status} />
-            <CountdownText net={launch.net} passed={passed} timeKnown={hasClockTime(launch)} class="countdown--compact" />
-            <time dateTime={new Date(launch.net).toISOString()}>{formatNet(launch, true)}</time>
+            {(passed || hasClockTime(launch)) && <CountdownText net={launch.net} passed={passed} class="countdown--compact" />}
+            <time class={passed || hasClockTime(launch) ? undefined : 'date-only'} dateTime={new Date(launch.net).toISOString()}>{formatNet(launch, true)}</time>
           </div>
         </div>
       </div>

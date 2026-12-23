@@ -22,3 +22,8 @@ it('leaves out fields the API did not provide', () => {
   const p = launchPrompt(launch({ rocketName: null, padName: null, locationName: null }));
   expect(p).not.toMatch(/Rocket:|Launch site:|null/);
 });
+
+it('never states a time for a launch that only has a date', () => {
+  const p = launchPrompt(launch({ net: Date.parse('2027-01-31T00:00:00Z'), netPrecision: 'M', netIsPrecise: false }));
+  expect(p).toContain('Launch time: January 2027 (no exact time yet)');
+});

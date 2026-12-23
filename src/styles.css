@@ -462,6 +462,9 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .launch-card__time { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
 .launch-card__time time { font-size: 11px; font-weight: 500; letter-spacing: 0.045em; color: var(--on-surface-variant); white-space: nowrap; }
 
+/* A date standing in for the countdown: same place on the card, but quieter than a real one. */
+.launch-card__time time.date-only { font-size: 14px; line-height: 20px; letter-spacing: 0.01em; }
+
 /* Tabular figures so ticking digits never jitter in width. */
 .countdown { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .countdown--compact { font-size: 16px; line-height: 20px; }
@@ -590,6 +593,7 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .region-link:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
 .detail__about h2 { font-size: 14px; font-weight: 500; margin-bottom: 8px; }
 .detail__about p { font-size: 15px; line-height: 22px; }
+.detail__about .detail__updated { margin-top: 2px; font-size: 12px; line-height: 16px; letter-spacing: 0.03em; color: var(--on-surface-variant); }
 .detail__ask h2 { font-size: 14px; font-weight: 500; margin-bottom: 4px; }
 .detail__ask-links { display: flex; flex-wrap: wrap; column-gap: 20px; }
 
@@ -625,19 +629,22 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 /* ---- Jellyfish -------------------------------------------------------------------------------- */
 
 .jellyfish { padding: 12px 0; }
-.jellyfish__copy { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); margin-bottom: 12px; }
-.jellyfish__copy a { white-space: nowrap; }
+.jellyfish__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.jellyfish__head .section-label { margin: 0; white-space: nowrap; }
+.jellyfish__place { min-width: 0; margin: 0 -12px 0 0; gap: 4px; font-size: 13px; }
+.jellyfish__place span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jellyfish__copy { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); max-width: 640px; }
+.jellyfish .location-form, .jellyfish .launch-grid, .jellyfish__set { margin-top: 12px; }
 .jellyfish-outlook {
   padding: 14px 16px;
-  border: 1px solid var(--outline-variant);
+  border: 1px solid color-mix(in srgb, var(--tertiary) 45%, var(--outline-variant));
   border-radius: var(--radius-md);
   font-size: 14px;
   line-height: 20px;
   color: var(--on-surface-variant);
 }
-.jellyfish-outlook.is-visible { border-color: color-mix(in srgb, var(--tertiary) 45%, var(--outline-variant)); }
 .jellyfish-outlook h2 { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--on-surface); margin-bottom: 4px; }
-.jellyfish-outlook .text-button { margin-bottom: -8px; }
+.jellyfish-outlook .text-button { margin-bottom: -10px; }
 
 .location-form { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 480px; }
 .location-form label { font-size: 12px; font-weight: 500; letter-spacing: 0.04em; color: var(--on-surface-variant); }

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/preact';
+import { fireEvent, render, screen } from '@testing-library/preact';
 import { expect, it } from 'vitest';
 import { getState } from '../store';
 import { launch } from '../test-fixtures';
@@ -11,6 +11,8 @@ const show = (patch: object) => render(<JellyfishCandidates state={{ ...getState
 
 it('asks for a location first', () => {
   show({ launches: [twilight], place: null });
+  expect(screen.queryByTestId('location-form')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Set location' }));
   expect(screen.getByTestId('location-form')).toBeTruthy();
   expect(screen.queryByTestId('launch-card')).toBeNull();
 });
@@ -19,7 +21,7 @@ it('lists candidates with where to look, without them being favorited', () => {
   show({ launches: [twilight], place: orlando });
   expect(screen.getAllByTestId('launch-card')).toHaveLength(1);
   expect(screen.getByTestId('jellyfish-line').textContent).toMatch(/jellyfish · look \w+ around \d+:\d\d/);
-  expect(screen.getByTestId('jellyfish-summary').textContent).toContain('near Orlando, FL');
+  expect(screen.getByRole('button', { name: 'Change location from Orlando, FL' })).toBeTruthy();
 });
 
 it('says why there are none, using the location', () => {

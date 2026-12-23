@@ -36,9 +36,19 @@ it('toggles favorite from the card', () => {
 
 it('says where to look for a jellyfish, until the launch is over', () => {
   const net = Date.now() + HOUR;
-  const sighting = { chance: 'LIKELY' as const, start: net + 150_000, end: net + 400_000, bearing: 90, elevation: 30, distanceKm: 80 };
+  const sighting = { chance: 'LIKELY' as const, start: net + 150_000, end: net + 400_000, visibleMs: 250_000, bearing: 90, endBearing: 120, elevation: 30, distanceKm: 80 };
   const { rerender } = render(<LaunchCard launch={launch({ net })} sighting={sighting} isFavorite={false} onToggleFavorite={() => {}} />);
   expect(screen.getByTestId('jellyfish-line').textContent).toMatch(/^Likely jellyfish · look east around/);
+  rerender(<LaunchCard launch={launch({ net })} now={net + 60_000} sighting={sighting} isFavorite={false} onToggleFavorite={() => {}} />);
+  expect(screen.getByTestId('jellyfish-line')).toBeTruthy();
+  expect(screen.getByTestId('launch-card').className).not.toContain('is-past');
   rerender(<LaunchCard launch={launch({ net, status: 'SUCCESS' })} sighting={sighting} isFavorite={false} onToggleFavorite={() => {}} />);
   expect(screen.queryByTestId('jellyfish-line')).toBeNull();
+});
+
+it('leads with the date, not a countdown, when no time is set', () => {
+  const net = Date.parse('2099-01-31T00:00:00Z');
+  render(<LaunchCard launch={launch({ net, netPrecision: 'M', netIsPrecise: false })} isFavorite={false} onToggleFavorite={() => {}} />);
+  expect(screen.queryByTestId('countdown')).toBeNull();
+  expect(screen.getByText('January 2099').className).toBe('date-only');
 });

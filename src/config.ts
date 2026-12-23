@@ -10,7 +10,7 @@ export const CACHE_TTL_HOURS = 24;
  */
 export const NEAR_LAUNCH_TTL_HOURS = 3;
 
-/** How long automatic refreshes hold off after one failed, so a rate limit isn't made worse. */
+/** How long automatic refreshes hold off after a server error, so a rate limit isn't made worse. */
 export const RETRY_AFTER_FAILURE_MINUTES = 10;
 
 /**

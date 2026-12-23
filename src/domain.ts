@@ -53,7 +53,7 @@ export interface Launch {
   /** Percent chance of acceptable weather, usually only published for US East Coast launches. */
   weatherGoPercent: number | null;
   weatherConcerns: string | null;
-  /** Where the booster is headed, e.g. "Of Course I Still Love You (ASDS)". */
+  /** Where the booster is headed, e.g. "Of Course I Still Love You (drone ship)". */
   boosterLanding: string | null;
   latestUpdate: { text: string; at: number } | null;
   missionDescription: string | null;
@@ -112,9 +112,23 @@ const CLOCK_PRECISIONS = new Set(['SEC', 'MIN', 'HR']);
 /** False when only a day, month, or quarter is known, so a countdown would be made up. */
 export const hasClockTime = (launch: Launch) => !launch.netPrecision || CLOCK_PRECISIONS.has(launch.netPrecision);
 
-/** A date-only launch is stamped 00:00 UTC, so it hasn't been missed until its day or week is over. */
-const netDeadline = (launch: Launch) =>
-  hasClockTime(launch) ? launch.net : launch.net + (launch.netPrecision === 'WK' ? 7 : 1) * 24 * HOUR;
+/**
+ * When a launch can be assumed gone. One known only by day or month hasn't been missed until that
+ * whole period is over, plus half a day for launch sites west of UTC.
+ */
+function netDeadline(launch: Launch): number {
+  if (hasClockTime(launch)) return launch.net;
+  const date = new Date(launch.net);
+  const [year, month] = [date.getUTCFullYear(), date.getUTCMonth()];
+  const p = launch.netPrecision ?? '';
+  const end = p === 'M' ? Date.UTC(year, month + 1)
+    : /^Q\d$/.test(p) ? Date.UTC(year, (Math.floor(month / 3) + 1) * 3)
+      : /^H\d$/.test(p) ? Date.UTC(year, month < 6 ? 6 : 12)
+        : p === 'Y' || p === 'FY' ? Date.UTC(year + 1, 0)
+          : p === 'DEC' ? Date.UTC((Math.floor(year / 10) + 1) * 10, 0)
+            : Date.UTC(year, month, date.getUTCDate() + (p === 'WK' ? 7 : 1));
+  return end + 12 * HOUR;
+}
 
 export const hasPassed = (launch: Launch, now: number) => isFinal(launch.status) || netDeadline(launch) <= now;
 export const isSoon = (launch: Launch, now: number) => !hasPassed(launch, now) && hasClockTime(launch) && launch.net - now <= 24 * HOUR;
@@ -189,7 +203,7 @@ export const timelineLaunches = (upcoming: Launch[], recent: Launch[], showRecen
 export function mergeLaunches(cached: Launch[], fetched: Launch[], now: number): Launch[] {
   const keep = new Set(fetched.map((l) => l.id));
   const cutoff = now - LAUNCH_HISTORY_RETENTION_HOURS * HOUR;
-  const survivors = cached.filter((l) => !keep.has(l.id) && l.net <= now && l.net >= cutoff);
+  const survivors = cached.filter((l) => !keep.has(l.id) && hasPassed(l, now) && l.net >= cutoff);
   return [...fetched, ...survivors].sort(byNet);
 }
 
@@ -210,9 +224,9 @@ function mapBoosterLanding(rocket: Obj | null): string | null {
   const places = objects(rocket?.launcher_stage).flatMap((stage) => {
     const landing = obj(stage.landing);
     if (!landing || landing.attempt === false) return [];
-    const type = str(obj(landing.type)?.abbrev);
     const place = str(obj(landing.landing_location)?.name) ?? str(obj(landing.type)?.name);
-    return place ? [type && type !== place ? `${place} (${type})` : place] : [];
+    if (!place || place.toLowerCase() === 'unknown') return [];
+    return [str(obj(landing.type)?.abbrev) === 'ASDS' ? `${place} (drone ship)` : place];
   });
   return [...new Set(places)].join(', ') || null;
 }
@@ -313,10 +327,10 @@ export function formatNet(launch: Launch, compact = false): string {
   const { net, netPrecision: p } = launch;
   const utc = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC' }).format(net);
   const exact = compact ? formatLaunchDateTimeCompact(net) : formatLaunchDateTime(net);
-  if (hasClockTime(launch)) return p === 'HR' ? `Around ${exact}` : exact;
+  if (hasClockTime(launch)) return p === 'HR' ? `${compact ? '~' : 'Around '}${exact}` : exact;
   const day = utc(compact ? { month: 'short', day: 'numeric' } : { dateStyle: 'medium' });
-  if (p === 'AM') return `${day}, morning at the site`;
-  if (p === 'PM') return `${day}, afternoon at the site`;
+  if (p === 'AM') return compact ? `${day}, morning` : `${day}, morning at the launch site`;
+  if (p === 'PM') return compact ? `${day}, afternoon` : `${day}, afternoon at the launch site`;
   if (p === 'WK') return `Week of ${day}`;
   if (p === 'M') return utc({ month: 'long', year: 'numeric' });
   if (p && /^[QH]\d$/.test(p)) return `${p} ${utc({ year: 'numeric' })}`;

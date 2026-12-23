@@ -10,6 +10,7 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusLabel } from '../components/StatusLabel';
 import { type Launch, deriveRegion, formatClock, formatLastUpdated, formatNet, hasClockTime, hasPassed } from '../domain';
 import { Icon } from '../icons';
+import { type Place, activeSighting, jellyfishVerdict, whyNot } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
 import { paths } from '../router';
 import { isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
@@ -55,6 +56,12 @@ function weather({ weatherGoPercent: go, weatherConcerns: concerns }: Launch): s
   return [odds, concerns].filter(Boolean).join(' · ') || null;
 }
 
+function noJellyfish(launch: Launch, place: Place): string | null {
+  const verdict = jellyfishVerdict(launch, place);
+  if (verdict.visible) return null;
+  return `${verdict.reason === 'NO_TIME' ? `Too early to say for ${place.name}` : `Not from ${place.name}`}. ${whyNot(verdict)}`;
+}
+
 export function DetailScreen({ id }: { id: string }) {
   const s = useStore((x) => x);
   const now = useNow(1_000);
@@ -77,6 +84,7 @@ export function DetailScreen({ id }: { id: string }) {
 
   const fav = isFavorite(s, 'LAUNCH', launch.id);
   const passed = hasPassed(launch, now);
+  const sighting = activeSighting(launch, s.place, now);
   const region = deriveRegion(launch.locationName, launch.countryCode);
   const site = [launch.padName, launch.locationName].filter(Boolean).join(', ') || null;
 
@@ -102,14 +110,18 @@ export function DetailScreen({ id }: { id: string }) {
           license={launch.imageLicense ?? null}
         />
         <div class="detail__countdown">
-          <CountdownText net={launch.net} passed={passed} timeKnown={hasClockTime(launch)} class="countdown--large" />
+          {passed || hasClockTime(launch)
+            ? <CountdownText net={launch.net} passed={passed} class="countdown--large" />
+            : <span class="countdown countdown--large">{formatNet(launch)}</span>}
           <StatusLabel status={launch.status} />
         </div>
         <p class="detail__date">
-          <time dateTime={new Date(launch.net).toISOString()}>{formatNet(launch)}</time>
+          {passed || hasClockTime(launch)
+            ? <time dateTime={new Date(launch.net).toISOString()}>{formatNet(launch)}</time>
+            : 'No exact time yet'}
         </p>
 
-        {!passed && <JellyfishOutlook launch={launch} place={s.place} />}
+        {sighting && s.place && <JellyfishOutlook launch={launch} place={s.place} sighting={sighting} />}
 
         <hr />
 
@@ -120,16 +132,22 @@ export function DetailScreen({ id }: { id: string }) {
             href={launch.providerId && launch.providerName ? paths.entity('PROVIDER', launch.providerId, launch.providerName) : undefined} />
           <DetailRow label="Launch site" value={site}
             href={launch.locationName ? paths.entity('LOCATION', launch.locationName, launch.locationName) : undefined} />
-          <DetailRow label="Launch window" value={passed ? null : launchWindow(launch)} />
-          <DetailRow label="Orbit" value={launch.orbitName ?? null} />
-          <DetailRow label="Launch weather" value={passed ? null : weather(launch)} />
-          <DetailRow label="Booster landing" value={launch.boosterLanding ?? null} />
         </dl>
         {region && (
           <a class="region-link" href={paths.entity('REGION', region[0], region[1])}>
             <Icon name="public" />{region[1]}
           </a>
         )}
+
+        <dl class="detail__rows">
+          <DetailRow label="Launch window" value={passed ? null : launchWindow(launch)} />
+          <DetailRow label="Orbit" value={launch.orbitName ?? null} />
+          <DetailRow label="Launch weather" value={passed ? null : weather(launch)} />
+          <DetailRow label="Booster landing" value={launch.boosterLanding ?? null} />
+          {!passed && !sighting && (s.place
+            ? <DetailRow label="Jellyfish" value={noJellyfish(launch, s.place)} />
+            : <DetailRow label="Jellyfish" value="Set your location to check" href={paths.location} />)}
+        </dl>
 
         {launch.missionDescription && (
           <>
@@ -145,7 +163,7 @@ export function DetailScreen({ id }: { id: string }) {
           <section class="detail__about">
             <h2>Latest update</h2>
             <p>{launch.latestUpdate.text}</p>
-            <p class="hint">{formatLastUpdated(launch.latestUpdate.at)}</p>
+            <p class="detail__updated">{formatLastUpdated(launch.latestUpdate.at)}</p>
           </section>
         )}
 

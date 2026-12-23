@@ -196,7 +196,9 @@ async function doRefresh(force: boolean): Promise<RefreshResult> {
   const ttl = state.launches.some((l) => isSoon(l, now)) ? NEAR_LAUNCH_TTL_HOURS * 3_600_000 : TTL_MS;
   const needed = force || hasUnresolvedPastLaunch || age > ttl;
   const last = state.lastResult;
-  if (!force && last?.kind === 'failed' && now - lastFailure < retryMs) return finish(last);
+  // A dropped connection is worth retrying as soon as there's a reason to; a struggling server isn't.
+  const serverFailed = last?.kind === 'failed' && (last.reason === 'RATE_LIMITED' || last.reason === 'SERVER_ERROR');
+  if (!force && serverFailed && now - lastFailure < retryMs) return finish(last);
   if (!needed) return finish({ kind: 'success' });
   if (!navigator.onLine) return finish({ kind: 'offline' });
 

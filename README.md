@@ -90,7 +90,7 @@ caching below. What each field is used for, and what's deliberately left out, is
 
 - `CACHE_TTL_HOURS` in [`src/config.ts`](src/config.ts) (default `24`) is the main TTL knob. Under a
   day before a launch, `NEAR_LAUNCH_TTL_HOURS` (default `3`) applies instead, because that's when
-  times slip. Automatic refreshes pause for 10 minutes after a failure.
+  times slip. Automatic refreshes pause for 10 minutes after a server error or rate limit.
 - Within the TTL, cached data is used with no request. Past it (or when a launch has lifted off
   without a final status yet), the app refreshes when online.
 - The cache is replaced only on success. Timeouts, rate limits (429), server errors, and

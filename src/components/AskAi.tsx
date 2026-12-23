@@ -1,4 +1,4 @@
-import type { Launch } from '../domain';
+import { type Launch, formatNet, hasClockTime } from '../domain';
 import { Icon } from '../icons';
 
 const SITES: [name: string, url: string][] = [
@@ -13,7 +13,7 @@ export function launchPrompt(l: Launch): string {
     ['Mission', l.missionName],
     ['Rocket', l.rocketName],
     ['Provider', l.providerName],
-    ['Launch time', `${l.netIsPrecise ? '' : 'approximately '}${time} UTC`],
+    ['Launch time', hasClockTime(l) ? `${l.netIsPrecise ? '' : 'approximately '}${time} UTC` : `${formatNet(l)} (no exact time yet)`],
     ['Launch site', [l.padName, l.locationName].filter(Boolean).join(', ')],
   ].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`);
   return `I'm looking at this rocket launch:\n${facts.join('\n')}\n\n`

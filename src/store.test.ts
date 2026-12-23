@@ -184,6 +184,16 @@ describe('automatic refresh pacing', () => {
   });
 });
 
+describe('recovering from a dropped connection', () => {
+  it('retries right away instead of holding off', async () => {
+    setState({ launches: [launch()], lastRefresh: Date.now() - 30 * HOUR });
+    mockFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+    await refresh();
+    mockFetch(() => ok({ results: [launchDto()] }));
+    expect(await refresh()).toEqual({ kind: 'success' });
+  });
+});
+
 describe('saved place', () => {
   it('survives a reload and ignores a corrupt value', () => {
     setPlace({ name: 'Orlando, FL', lat: 28.54, lon: -81.38 });

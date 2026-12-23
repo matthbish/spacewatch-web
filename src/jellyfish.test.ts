@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Launch } from './domain';
 import {
-  type Place, compass, distanceKm, explainNoCandidates, formatDistance, jellyfishCandidates, jellyfishVerdict,
+  type Place, compass, distanceKm, describeSighting, explainNoCandidates, formatDistance, jellyfishCandidates, jellyfishVerdict,
   sunElevation,
 } from './jellyfish';
 import { launch } from './test-fixtures';
@@ -67,6 +67,21 @@ describe('what to tell the viewer', () => {
     expect(v.sighting.distanceKm).toBeCloseTo(distanceKm(35.53, -77.4, CAPE.padLat, CAPE.padLon), 5);
   });
 
+  it('points to where the plume first appears, not where it peaks', () => {
+    // Seen from North Carolina, a launch up the coast rises in the south and leaves to the east.
+    const v = jellyfishVerdict(at('2022-05-06T09:42:00Z', { missionType: 'Resupply' }), WINTERVILLE);
+    if (!v.visible) throw new Error('expected a sighting');
+    expect(compass(v.sighting.bearing)).toBe('south');
+    expect(compass(v.sighting.endBearing)).toBe('east');
+  });
+
+  it('describes a sighting in plain words', () => {
+    const s = { chance: 'LIKELY' as const, start: 0, end: 400_000, visibleMs: 180_000, bearing: 315, endBearing: 200, elevation: 45, distanceKm: 200 };
+    expect(describeSighting(s, () => '5:51 PM')).toBe(
+      'Look northwest around 5:51 PM. The plume should glow for about 3 minutes as it heads south, climbing about halfway up the sky.');
+    expect(describeSighting({ ...s, endBearing: 315, elevation: 9 }, () => '5:51 PM')).toMatch(/3 minutes, staying low/);
+  });
+
   it('is less sure when the time is approximate', () => {
     const exact = jellyfishVerdict(at('2021-04-23T09:49:00Z', { missionType: 'Human Exploration' }), ORLANDO);
     const rough = jellyfishVerdict(at('2021-04-23T09:49:00Z', { missionType: 'Human Exploration', netPrecision: 'HR', netIsPrecise: false }), ORLANDO);
@@ -89,14 +104,19 @@ describe('candidate list', () => {
   it('keeps upcoming sightings only, and nothing without a place', () => {
     expect(jellyfishCandidates([midday, twilight], ORLANDO, now).map((l) => l.id)).toEqual(['twilight']);
     expect(jellyfishCandidates([twilight], null, now)).toEqual([]);
-    expect(jellyfishCandidates([twilight], ORLANDO, twilight.net + 1)).toEqual([]);
+    expect(jellyfishCandidates([twilight], ORLANDO, twilight.net + 15 * 60_000)).toEqual([]);
+  });
+
+  it('keeps a launch listed after liftoff, until the glow is over', () => {
+    expect(jellyfishCandidates([twilight], ORLANDO, twilight.net + 120_000)).toHaveLength(1);
+    expect(jellyfishCandidates([{ ...twilight, status: 'FAILURE' }], ORLANDO, twilight.net + 120_000)).toEqual([]);
   });
 
   it('explains an empty list using the place', () => {
     expect(explainNoCandidates([twilight, midday], LONDON, now)).toMatch(/^Every upcoming launch is too far from London, United Kingdom to see\. The closest is 4,\d+0 miles away\.$/);
     const date = at('2022-05-08T00:00:00Z', { netPrecision: 'DAY', netIsPrecise: false });
     expect(explainNoCandidates([midday, date], ORLANDO, now)).toBe(
-      'None of the next 2 launches should make one you can see from Orlando, FL: 1 in daylight and 1 without a set time yet.');
+      "Nothing to see from Orlando, FL in the next 2 launches. 1 flies in daylight and 1 doesn't have a set time yet.");
     expect(explainNoCandidates([], ORLANDO, now)).toMatch(/no upcoming launches/);
   });
 

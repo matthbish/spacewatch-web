@@ -181,7 +181,7 @@ describe('API mapping', () => {
       netIsPrecise: false, netPrecision: 'HR', padLat: 34.632, padLon: -120.611, orbitName: 'Low Earth Orbit', orbitCode: 'LEO',
       windowStart: Date.parse('2026-12-23T20:02:00Z'), windowEnd: Date.parse('2026-12-24T00:02:00Z'),
       weatherGoPercent: 80, weatherConcerns: 'Cumulus Cloud Rule', webcastLive: true, webcastUrl: 'https://example.com/mission',
-      boosterLanding: 'Of Course I Still Love You (ASDS)', latestUpdate: { text: 'Newer', at: Date.parse('2026-12-20T00:00:00Z') },
+      boosterLanding: 'Of Course I Still Love You (drone ship)', latestUpdate: { text: 'Newer', at: Date.parse('2026-12-20T00:00:00Z') },
     });
   });
   it('leaves an unknown orbit out', () => {
@@ -209,7 +209,7 @@ describe('launch time precision', () => {
   const rough = (netPrecision: string) => launch({ net, netPrecision, netIsPrecise: false });
 
   it.each([
-    ['DAY', 'Dec 26, 2026'], ['AM', 'Dec 26, 2026, morning at the site'], ['PM', 'Dec 26, 2026, afternoon at the site'],
+    ['DAY', 'Dec 26, 2026'], ['AM', 'Dec 26, 2026, morning at the launch site'], ['PM', 'Dec 26, 2026, afternoon at the launch site'],
     ['WK', 'Week of Dec 26, 2026'], ['M', 'December 2026'], ['Q4', 'Q4 2026'], ['H2', 'H2 2026'],
     ['Y', '2026'], ['FY', 'Fiscal year 2026'], ['DEC', '2020s'],
   ])('shows %s only as precisely as it is known', (precision, text) => {
@@ -219,6 +219,14 @@ describe('launch time precision', () => {
     expect(formatNet(rough('HR'))).toMatch(/^Around Dec 2[56], 2026/);
     expect(formatNet(launch({ net }))).not.toMatch(/Around/);
   });
+  it.each([
+    ['M', '2027-01-31T00:00:00Z', '2027-02-02T00:00:00Z'], ['Q1', '2027-03-31T00:00:00Z', '2027-04-02T00:00:00Z'],
+    ['H1', '2027-06-30T00:00:00Z', '2027-07-02T00:00:00Z'], ['Y', '2027-12-31T00:00:00Z', '2028-01-02T00:00:00Z'],
+  ])('waits out the whole period for %s, wherever in it the API stamped the launch', (netPrecision, during, after) => {
+    const l = launch({ net: Date.parse('2027-01-01T00:00:00Z'), netPrecision, netIsPrecise: false });
+    expect(hasPassed(l, Date.parse(during))).toBe(false);
+    expect(hasPassed(l, Date.parse(after))).toBe(true);
+  });
   it('only treats a launch with a clock time as countable', () => {
     expect(hasClockTime(rough('HR'))).toBe(true);
     expect(hasClockTime(rough('DAY'))).toBe(false);
@@ -226,7 +234,8 @@ describe('launch time precision', () => {
   });
   it('keeps a date-only launch upcoming until its day is over', () => {
     expect(hasPassed(rough('DAY'), net + 12 * HOUR)).toBe(false);
-    expect(hasPassed(rough('DAY'), net + 24 * HOUR)).toBe(true);
+    expect(hasPassed(rough('DAY'), net + 30 * HOUR)).toBe(false);
+    expect(hasPassed(rough('DAY'), net + 36 * HOUR)).toBe(true);
     expect(hasPassed(rough('WK'), net + 6 * 24 * HOUR)).toBe(false);
     expect(hasPassed(launch({ net }), net)).toBe(true);
   });

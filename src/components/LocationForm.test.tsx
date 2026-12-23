@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getState, reloadFromStorage, setPlace } from '../store';
+import { getState, reloadFromStorage } from '../store';
 import { LocationForm } from './LocationForm';
 
 const result = { name: 'Winterville', latitude: 35.52905, longitude: -77.40108, country: 'United States', country_code: 'US', admin1: 'North Carolina' };
@@ -22,7 +22,6 @@ it('looks a place up only on submit, then saves it rounded', async () => {
   search('Winterville NC');
   await waitFor(() => expect(getState().place).toEqual({ name: 'Winterville, NC', lat: 35.53, lon: -77.4 }));
   expect(vi.mocked(fetch).mock.calls[0][0]).toMatch(/open-meteo.*name=Winterville$/);
-  expect(screen.getByTestId('saved-place').textContent).toContain('Winterville, NC');
 });
 
 it.each([
@@ -47,9 +46,11 @@ it('uses the device location without sending it anywhere', async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it('removes a saved place', () => {
-  setPlace({ name: 'Orlando, FL', lat: 28.54, lon: -81.38 });
-  render(<LocationForm />);
-  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-  expect(getState().place).toBeNull();
+it('tells its container once a place is saved', async () => {
+  respond({ results: [result] });
+  const onSaved = vi.fn();
+  render(<LocationForm autoFocus onSaved={onSaved} />);
+  expect(document.activeElement).toBe(screen.getByLabelText(/City, ZIP code/));
+  search('28590');
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
 });

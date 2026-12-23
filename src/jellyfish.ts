@@ -1,4 +1,4 @@
-import { type Launch, hasClockTime, hasPassed, byNet } from './domain';
+import { type Launch, byNet, hasClockTime, hasPassed, isFinal } from './domain';
 
 /**
  * Predicts "space jellyfish": a rocket's plume climbing into sunlight while the viewer on the
@@ -14,12 +14,19 @@ export interface Sighting {
   /** Epoch millis the lit plume should first and last be visible. */
   start: number;
   end: number;
-  /** Compass bearing to the plume at its best. */
+  /** How long it's lit, which can be less than start to end if it dips into shadow. */
+  visibleMs: number;
+  /** Compass bearing where the plume first shows, and where it's last seen. */
   bearing: number;
+  endBearing: number;
+  /** Degrees above the horizon at its highest. */
   elevation: number;
   distanceKm: number;
 }
 export type Verdict = { visible: true; sighting: Sighting } | { visible: false; reason: NoReason; distanceKm: number | null };
+
+/** A device location has no name, so it's stored as "your location" to read well mid-sentence. */
+export const capitalize = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 
 const EARTH_KM = 6371;
 const RAD = Math.PI / 180;
@@ -112,10 +119,10 @@ export function flightAzimuths(l: Launch): number[] {
   return [0, 45, 90, 135, 180, 225, 270, 315];
 }
 
-interface Pass { visibleMs: number; start: number; end: number; bearing: number; elevation: number; sun: number; low: number; bright: number; shaded: number }
+interface Pass { visibleMs: number; start: number; end: number; bearing: number; endBearing: number; elevation: number; sun: number; low: number; bright: number; shaded: number }
 
 function flyPast(l: Launch, place: Place, azimuth: number): Pass {
-  const pass: Pass = { visibleMs: 0, start: 0, end: 0, bearing: 0, elevation: -90, sun: 0, low: 0, bright: 0, shaded: 0 };
+  const pass: Pass = { visibleMs: 0, start: 0, end: 0, bearing: 0, endBearing: 0, elevation: -90, sun: 0, low: 0, bright: 0, shaded: 0 };
   const viewer = unit(place.lat, place.lon);
   for (let i = 1; i < ASCENT.length; i++) {
     const [t0, h0, r0] = ASCENT[i - 1];
@@ -136,10 +143,12 @@ function flyPast(l: Launch, place: Place, azimuth: number): Pass {
       const along = (dot(plume, sun) * top) / radius;
       const fromAxis = Math.sqrt(Math.max(0, top * top - along * along));
       if (along < 0 && fromAxis < EARTH_KM + SHADOW_MARGIN_KM) { pass.shaded++; continue; }
-      if (!pass.visibleMs) pass.start = at;
+      const bearing = bearingTo(place, lat, lon);
+      if (!pass.visibleMs) Object.assign(pass, { start: at, bearing });
+      pass.endBearing = bearing;
       pass.visibleMs += STEP_S * 1000;
       pass.end = at + STEP_S * 1000;
-      if (elevation > pass.elevation) Object.assign(pass, { elevation, sun: sunAtViewer, bearing: bearingTo(place, lat, lon) });
+      if (elevation > pass.elevation) Object.assign(pass, { elevation, sun: sunAtViewer });
     }
   }
   return pass;
@@ -159,13 +168,14 @@ function assess(l: Launch, place: Place): Verdict {
     const total = (key: 'bright' | 'shaded') => passes.reduce((n, p) => n + p[key], 0);
     return no(total('bright') >= total('shaded') ? 'DAYLIGHT' : 'TOO_DARK');
   }
-  const best = seen.reduce((a, b) => (b.elevation > a.elevation ? b : a));
+  // The middle of the possible directions: least wrong whichever one is flown.
+  const best = seen[Math.floor(seen.length / 2)];
   const certain = l.netIsPrecise && seen.length === passes.length && seen.every((p) => p.sun <= FULLY_DARK_SKY && p.elevation >= 8);
   return {
     visible: true,
     sighting: {
-      chance: certain ? 'LIKELY' : 'POSSIBLE', start: best.start, end: best.end,
-      bearing: best.bearing, elevation: best.elevation, distanceKm: distance,
+      chance: certain ? 'LIKELY' : 'POSSIBLE', start: best.start, end: best.end, visibleMs: best.visibleMs,
+      bearing: best.bearing, endBearing: best.endBearing, elevation: best.elevation, distanceKm: distance,
     },
   };
 }
@@ -188,11 +198,26 @@ export function sightingFor(l: Launch, place: Place | null): Sighting | null {
   return v.visible ? v.sighting : null;
 }
 
+/** The show starts minutes after liftoff, so it outlives the countdown: it's on until the glow ends. */
+export function activeSighting(l: Launch, place: Place | null, now: number): Sighting | null {
+  const s = isFinal(l.status) ? null : sightingFor(l, place);
+  return s && now < s.end ? s : null;
+}
+
 export const jellyfishCandidates = (launches: Launch[], place: Place | null, now: number) =>
-  launches.filter((l) => !hasPassed(l, now) && sightingFor(l, place)).sort(byNet);
+  launches.filter((l) => activeSighting(l, place, now)).sort(byNet);
 
 const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 export const compass = (bearing: number) => COMPASS[Math.round(bearing / 45) % 8];
+
+/** "Look northwest around 5:51 PM. It should glow for about 3 minutes, as it heads south, …" */
+export function describeSighting(s: Sighting, clock: (ms: number) => string): string {
+  const minutes = Math.max(1, Math.round(s.visibleMs / 60_000));
+  const heading = compass(s.bearing) === compass(s.endBearing) ? '' : ` as it heads ${compass(s.endBearing)}`;
+  const height = s.elevation < 15 ? 'staying low, so find an open view'
+    : `climbing ${s.elevation < 27 ? 'about a quarter of the way up the sky' : s.elevation < 40 ? 'about a third of the way up the sky' : s.elevation < 60 ? 'about halfway up the sky' : 'nearly overhead'}`;
+  return `Look ${compass(s.bearing)} around ${clock(s.start)}. The plume should glow for about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}${heading}, ${height}.`;
+}
 
 export function formatDistance(km: number): string {
   const miles = /-(US|GB|LR|MM)\b/i.test(navigator.language);
@@ -204,10 +229,10 @@ export function formatDistance(km: number): string {
 export function whyNot(v: Extract<Verdict, { visible: false }>): string {
   const away = v.distanceKm === null ? '' : ` ${formatDistance(v.distanceKm)} away`;
   switch (v.reason) {
-    case 'TOO_FAR': return `It launches${away}, so it stays below your horizon.`;
-    case 'DAYLIGHT': return 'Your sky will be too bright. Jellyfish need a dark sky just before sunrise or after sunset.';
-    case 'TOO_DARK': return 'It flies in the middle of the night, when the sun is too far below the horizon to light the plume.';
-    case 'NO_TIME': return "It's close enough to see, but the launch time isn't set yet.";
+    case 'TOO_FAR': return `It launches${away}, below your horizon.`;
+    case 'DAYLIGHT': return 'Your sky will be too bright.';
+    case 'TOO_DARK': return 'It flies too deep in the night for sunlight to reach the plume.';
+    case 'NO_TIME': return "The launch time isn't set yet.";
     case 'SUBORBITAL': return "It's a short test flight that doesn't climb high enough.";
     case 'NO_SITE': return "The launch site's position isn't known.";
   }
@@ -225,12 +250,12 @@ export function explainNoCandidates(launches: Launch[], place: Place, now: numbe
     return `Every upcoming launch is too far from ${place.name} to see. The closest is ${formatDistance(nearest)} away.`;
   }
   const parts = ([
-    [far, 'too far away'],
-    [count('DAYLIGHT'), 'in daylight'],
-    [count('TOO_DARK'), 'too deep in the night for sunlight to reach the plume'],
-    [count('NO_TIME'), 'without a set time yet'],
-    [count('SUBORBITAL') + count('NO_SITE'), 'not suited to it'],
-  ] as [number, string][]).filter(([n]) => n > 0).map(([n, text]) => `${n} ${text}`);
-  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
-  return `None of the next ${upcoming.length} launches should make one you can see from ${place.name}: ${list}.`;
+    [far, 'is too far away', 'are too far away'],
+    [count('DAYLIGHT'), 'flies in daylight', 'fly in daylight'],
+    [count('TOO_DARK'), 'flies too deep in the night', 'fly too deep in the night'],
+    [count('NO_TIME'), "doesn't have a set time yet", "don't have a set time yet"],
+    [count('SUBORBITAL') + count('NO_SITE'), "isn't suited to it", "aren't suited to it"],
+  ] as [number, string, string][]).filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  const list = parts.length > 2 ? `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}` : parts.join(' and ');
+  return `Nothing to see from ${place.name} in the next ${upcoming.length} launches. ${list}.`;
 }

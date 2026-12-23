@@ -35,6 +35,7 @@ test('adding a location fills the category by itself', async ({ page }) => {
   }));
   await open(page, './#/favorites', { permission: 'default' });
   const section = page.getByRole('region', { name: 'Jellyfish candidates' });
+  await section.getByRole('button', { name: 'Set location' }).click();
   await section.getByLabel('City, ZIP code, or address').fill('orlando');
   await section.getByRole('button', { name: 'Find' }).click();
   await expect(section.getByTestId('launch-card')).toHaveCount(1);
@@ -47,8 +48,11 @@ test('adding a location fills the category by itself', async ({ page }) => {
 test('says why there are none', async ({ page }) => {
   await open(page, './#/favorites', { place: { name: 'London, United Kingdom', lat: 51.51, lon: -0.13 } });
   await expect(page.getByTestId('jellyfish-summary')).toContainText('too far from London, United Kingdom');
-  await page.getByRole('link', { name: 'Change location' }).click();
-  await expect(page.getByRole('heading', { name: 'Your location' })).toBeFocused();
+  const change = page.getByRole('button', { name: 'Change location from London, United Kingdom' });
+  await change.click();
+  await expect(page.getByLabel('City, ZIP code, or address')).toBeFocused();
+  await change.click();
+  await expect(page.getByTestId('location-form')).toHaveCount(0);
 });
 
 test('launch details show the outlook, the extra facts, and a calendar file', async ({ page }) => {
@@ -65,12 +69,39 @@ test('launch details show the outlook, the extra facts, and a calendar file', as
 
 test('a launch known only by month gets no countdown', async ({ page }) => {
   await open(page, './#/launch/someday');
-  await expect(page.getByTestId('countdown')).toHaveText('Time not set');
-  await expect(page.locator('.detail__date')).toHaveText('May 2022');
+  await expect(page.getByTestId('countdown')).toHaveCount(0);
+  await expect(page.locator('.detail__countdown')).toContainText('May 2022');
+  await expect(page.locator('.detail__date')).toHaveText('No exact time yet');
+  await page.evaluate(() => localStorage.setItem('spacewatch.place', JSON.stringify({ name: 'Orlando, FL', lat: 28.54, lon: -81.38 })));
+  await page.reload();
+  await expect(page.getByText("Too early to say for Orlando, FL. The launch time isn't set yet.")).toBeVisible();
 });
 
 test('reminds about a candidate that was never favorited', async ({ page }) => {
   await open(page, './', { place: orlando, before: HOUR / 4 - 20_000 });
   await expect.poll(() => page.evaluate(() => (window as unknown as { __notifications: { title: string; body: string }[] }).__notifications))
     .toEqual([expect.objectContaining({ title: 'Possible jellyfish in 15 minutes', body: expect.stringMatching(/^Look \w+ around/) })]);
+});
+
+test('stays listed after liftoff, while there is still something to see', async ({ page }) => {
+  await open(page, './#/favorites', { place: orlando, before: -60_000 });
+  await expect(page.getByTestId('jellyfish-line')).toBeVisible();
+  await expect(page.getByTestId('countdown')).toHaveText('Launched');
+  await page.goto('./#/launch/dawn');
+  await expect(page.getByTestId('jellyfish-outlook')).toBeVisible();
+});
+
+test('details without a sighting say why in one quiet row', async ({ page }) => {
+  await open(page, './#/launch/noon', { place: orlando });
+  await expect(page.getByText('Not from Orlando, FL. Your sky will be too bright.')).toBeVisible();
+  await expect(page.getByTestId('jellyfish-outlook')).toHaveCount(0);
+});
+
+test('a location can be removed in Settings, and details link back to set one', async ({ page }) => {
+  await open(page, './#/settings', { place: orlando });
+  await page.getByRole('button', { name: 'Remove Orlando, FL' }).click();
+  await expect(page.getByTestId('saved-place')).toHaveCount(0);
+  await page.goto('./#/launch/dawn');
+  await page.getByRole('link', { name: 'Set your location to check' }).click();
+  await expect(page.getByRole('heading', { name: 'Your location' })).toBeFocused();
 });
