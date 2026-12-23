@@ -1,7 +1,11 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { canAddToCalendar, downloadCalendar, launchCalendar } from '../calendar';
 import { AskAi } from '../components/AskAi';
 import { CountdownText } from '../components/CountdownText';
 import { FavoriteButton } from '../components/FavoriteButton';
+import { JellyfishInfo } from '../components/JellyfishInfo';
+import { JellyfishMap } from '../components/JellyfishMap';
 import { JellyfishOutlook } from '../components/JellyfishOutlook';
 import { LaunchImage } from '../components/LaunchImage';
 import { LaunchListSkeleton } from '../components/LaunchListSkeleton';
@@ -34,11 +38,11 @@ function useReachable(url: string | null): boolean {
   return ok;
 }
 
-function DetailRow({ label, value, href }: { label: string; value: string | null; href?: string }) {
+function DetailRow({ label, value, href, info }: { label: string; value: string | null; href?: string; info?: ComponentChildren }) {
   if (!value) return null;
   return (
     <div class="detail-row">
-      <dt>{label}</dt>
+      <dt>{label}{info}</dt>
       <dd>{href ? <a href={href}>{value}</a> : value}</dd>
     </div>
   );
@@ -120,8 +124,15 @@ export function DetailScreen({ id }: { id: string }) {
             ? <time dateTime={new Date(launch.net).toISOString()}>{formatNet(launch)}</time>
             : 'No exact time yet'}
         </p>
+        {!passed && canAddToCalendar(launch) && (
+          <button type="button" class="text-button detail__calendar" onClick={() => downloadCalendar(
+            launchCalendar(launch, sighting, s.place, `${location.origin}${import.meta.env.BASE_URL}${paths.launch(launch.id)}`), 'launch.ics',
+          )}>
+            <Icon name="event" />Add to calendar
+          </button>
+        )}
 
-        {sighting && s.place && <JellyfishOutlook launch={launch} place={s.place} sighting={sighting} />}
+        {sighting && s.place && <JellyfishOutlook place={s.place} sighting={sighting} />}
 
         <hr />
 
@@ -145,9 +156,11 @@ export function DetailScreen({ id }: { id: string }) {
           <DetailRow label="Launch weather" value={passed ? null : weather(launch)} />
           <DetailRow label="Booster landing" value={launch.boosterLanding ?? null} />
           {!passed && !sighting && (s.place
-            ? <DetailRow label="Jellyfish" value={noJellyfish(launch, s.place)} />
-            : <DetailRow label="Jellyfish" value="Set your location to check" href={paths.location} />)}
+            ? <DetailRow label="Jellyfish" info={<JellyfishInfo />} value={noJellyfish(launch, s.place)} />
+            : <DetailRow label="Jellyfish" info={<JellyfishInfo />} value="Set your location to check" href={paths.location} />)}
         </dl>
+
+        {(!passed || sighting) && <JellyfishMap launch={launch} place={s.place} />}
 
         {launch.missionDescription && (
           <>

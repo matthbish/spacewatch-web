@@ -120,11 +120,11 @@ export function flightAzimuths(l: Launch): number[] {
   return [0, 45, 90, 135, 180, 225, 270, 315];
 }
 
-interface Pass { visibleMs: number; start: number; end: number; bearing: number; endBearing: number; elevation: number; sun: number; low: number; bright: number; shaded: number }
+/** One moment of the climb, with everything that doesn't depend on who's watching. */
+interface Moment { at: number; lat: number; lon: number; plume: Vec; sun: Vec; lit: boolean }
 
-function flyPast(l: Launch, place: Place, azimuth: number): Pass {
-  const pass: Pass = { visibleMs: 0, start: 0, end: 0, bearing: 0, endBearing: 0, elevation: -90, sun: 0, low: 0, bright: 0, shaded: 0 };
-  const viewer = unit(place.lat, place.lon);
+function climb(l: Launch, azimuth: number): Moment[] {
+  const moments: Moment[] = [];
   for (let i = 1; i < ASCENT.length; i++) {
     const [t0, h0, r0] = ASCENT[i - 1];
     const [t1, h1, r1] = ASCENT[i];
@@ -134,34 +134,57 @@ function flyPast(l: Launch, place: Place, azimuth: number): Pass {
       const radius = EARTH_KM + h0 + (h1 - h0) * f;
       const [lat, lon] = travel(l.padLat!, l.padLon!, azimuth, r0 + (r1 - r0) * f);
       const plume = unit(lat, lon).map((v) => v * radius) as Vec;
-      const sight = plume.map((v, k) => v - viewer[k] * EARTH_KM) as Vec;
-      const elevation = Math.asin(dot(sight, viewer) / Math.hypot(...sight)) / RAD;
-      if (elevation < MIN_ELEVATION) { pass.low++; continue; }
       const sun = sunVector(at);
-      const sunAtViewer = Math.asin(dot(viewer, sun)) / RAD;
-      if (sunAtViewer > DARK_SKY) { pass.bright++; continue; }
       const top = radius + PLUME_RADIUS_KM;
       const along = (dot(plume, sun) * top) / radius;
       const fromAxis = Math.sqrt(Math.max(0, top * top - along * along));
-      if (along < 0 && fromAxis < EARTH_KM + SHADOW_MARGIN_KM) { pass.shaded++; continue; }
-      const bearing = bearingTo(place, lat, lon);
-      if (!pass.visibleMs) Object.assign(pass, { start: at, bearing });
-      pass.endBearing = bearing;
-      pass.visibleMs += STEP_S * 1000;
-      pass.end = at + STEP_S * 1000;
-      if (elevation > pass.elevation) Object.assign(pass, { elevation, sun: sunAtViewer });
+      moments.push({ at, lat, lon, plume, sun, lit: along >= 0 || fromAxis >= EARTH_KM + SHADOW_MARGIN_KM });
     }
+  }
+  return moments;
+}
+
+function sineOfElevation({ plume }: Moment, viewer: Vec): number {
+  const x = plume[0] - viewer[0] * EARTH_KM;
+  const y = plume[1] - viewer[1] * EARTH_KM;
+  const z = plume[2] - viewer[2] * EARTH_KM;
+  return (x * viewer[0] + y * viewer[1] + z * viewer[2]) / Math.sqrt(x * x + y * y + z * z);
+}
+
+const SIN_MIN_ELEVATION = Math.sin(MIN_ELEVATION * RAD);
+const SIN_DARK_SKY = Math.sin(DARK_SKY * RAD);
+
+interface Pass { visibleMs: number; start: number; end: number; bearing: number; endBearing: number; elevation: number; sun: number; low: number; bright: number; shaded: number }
+
+function watch(moments: Moment[], place: Place): Pass {
+  const pass: Pass = { visibleMs: 0, start: 0, end: 0, bearing: 0, endBearing: 0, elevation: -90, sun: 0, low: 0, bright: 0, shaded: 0 };
+  const viewer = unit(place.lat, place.lon);
+  for (const m of moments) {
+    const height = sineOfElevation(m, viewer);
+    if (height < SIN_MIN_ELEVATION) { pass.low++; continue; }
+    const sun = dot(viewer, m.sun);
+    if (sun > SIN_DARK_SKY) { pass.bright++; continue; }
+    if (!m.lit) { pass.shaded++; continue; }
+    const bearing = bearingTo(place, m.lat, m.lon);
+    if (!pass.visibleMs) Object.assign(pass, { start: m.at, bearing });
+    pass.endBearing = bearing;
+    pass.visibleMs += STEP_S * 1000;
+    pass.end = m.at + STEP_S * 1000;
+    const elevation = Math.asin(height) / RAD;
+    if (elevation > pass.elevation) Object.assign(pass, { elevation, sun: Math.asin(sun) / RAD });
   }
   return pass;
 }
+
+/** Test hops never get high or fast enough for the show, except Starship's, which are nearly orbital. */
+const isTooShort = (l: Launch) => /^sub/i.test(l.orbitCode ?? '') && !/starship/i.test(l.rocketName ?? '');
 
 function assess(l: Launch, place: Place): Verdict {
   if (l.padLat == null || l.padLon == null) return { visible: false, reason: 'NO_SITE', distanceKm: null };
   const distance = distanceKm(place.lat, place.lon, l.padLat, l.padLon);
   const no = (reason: NoReason): Verdict => ({ visible: false, reason, distanceKm: distance });
-  // Test hops never get high or fast enough for the show, except Starship's, which are nearly orbital.
-  if (/^sub/i.test(l.orbitCode ?? '') && !/starship/i.test(l.rocketName ?? '')) return no('SUBORBITAL');
-  const passes = flightAzimuths(l).map((azimuth) => flyPast(l, place, azimuth));
+  if (isTooShort(l)) return no('SUBORBITAL');
+  const passes = flightAzimuths(l).map((azimuth) => watch(climb(l, azimuth), place));
   if (passes.every((p) => !p.visibleMs && !p.bright && !p.shaded)) return no('TOO_FAR');
   if (!hasClockTime(l)) return no('NO_TIME');
   const seen = passes.filter((p) => p.visibleMs >= MIN_VISIBLE_MS);
@@ -207,6 +230,58 @@ export function activeSighting(l: Launch, place: Place | null, now: number): Sig
 
 export const jellyfishCandidates = (launches: Launch[], place: Place | null, now: number) =>
   launches.filter((l) => activeSighting(l, place, now)).sort(byNet);
+
+export interface Footprint {
+  pad: LatLon;
+  /** The estimated ground track of each plausible flight direction. */
+  paths: LatLon[][];
+  /** Centers of the squares where a viewer should see it glow, whichever way it flies, or on only some paths. */
+  likely: LatLon[];
+  possible: LatLon[];
+  cellKm: number;
+}
+export type LatLon = [lat: number, lon: number];
+
+const CELL_KM = 45;
+/** Beyond this from the ground track, even the top of the climb is under the horizon. */
+const REACH_KM = 1250;
+
+/**
+ * Everywhere on the ground this launch should make a jellyfish. Null when that's nowhere, or when
+ * the time or direction is too uncertain for a map to be honest.
+ */
+export function jellyfishFootprint(l: Launch): Footprint | null {
+  if (l.padLat == null || l.padLon == null || !hasClockTime(l) || isTooShort(l)) return null;
+  const azimuths = flightAzimuths(l);
+  if (azimuths.length > 4) return null;
+  const climbs = azimuths.map((azimuth) => climb(l, azimuth));
+  if (!climbs.some((moments) => moments.some((m) => m.lit))) return null;
+
+  const pad: LatLon = [l.padLat, l.padLon];
+  const paths = azimuths.map((azimuth) => [pad, ...Array.from({ length: 15 }, (_, i) => travel(...pad, azimuth, (i + 1) * 100))]);
+  const track = paths.flat();
+  const north = Math.min(85, Math.max(...track.map((p) => p[0])) + REACH_KM / 111);
+  const south = Math.max(-85, Math.min(...track.map((p) => p[0])) - REACH_KM / 111);
+  const offsets = track.map((p) => ((p[1] - pad[1] + 540) % 360) - 180);
+  const likely: LatLon[] = [];
+  const possible: LatLon[] = [];
+  for (let lat = south; lat <= north; lat += CELL_KM / 111) {
+    const kmPerDegree = 111 * Math.cos(lat * RAD);
+    const margin = REACH_KM / kmPerDegree;
+    for (let offset = Math.min(...offsets) - margin; offset <= Math.max(...offsets) + margin; offset += CELL_KM / kmPerDegree) {
+      const viewer = unit(lat, pad[1] + offset);
+      const seen = climbs.filter((moments) => {
+        let ms = 0;
+        for (const m of moments) {
+          if (m.lit && dot(viewer, m.sun) <= SIN_DARK_SKY && sineOfElevation(m, viewer) >= SIN_MIN_ELEVATION) ms += STEP_S * 1000;
+        }
+        return ms >= MIN_VISIBLE_MS;
+      }).length;
+      if (seen) (seen === climbs.length ? likely : possible).push([lat, pad[1] + offset]);
+    }
+  }
+  return likely.length || possible.length ? { pad, paths, likely, possible, cellKm: CELL_KM } : null;
+}
 
 const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 export const compass = (bearing: number) => COMPASS[Math.round(bearing / 45) % 8];

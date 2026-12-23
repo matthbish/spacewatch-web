@@ -17,8 +17,10 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
   favorite is a live filter: it matches launches added later, not just today's.
 - **Jellyfish candidates** — add a location and Favorites fills an automatic category with launches
   whose plume should catch the sun while your sky is dark: when to look, which way, and how high.
-  When there are none it says why. Each one gets reminders (24 h, 1 h, 15 min) and can be added to
-  your calendar.
+  When there are none it says why. Each one gets reminders (24 h, 1 h, 15 min).
+- **Jellyfish map** — on a launch's page, the estimated flight path and the area where the plume
+  could glow, for any launch that could make one somewhere.
+- **Add to calendar** — any launch with at least a date, with its own alerts.
 - **Reminders** — 24 h and 1 h before favorited launches, plus "new launch added" for favorited
   rockets/providers/sites/regions, via Web Notifications. Permission is only requested when you
   first favorite something (or tap *Allow notifications* in Settings).
@@ -40,7 +42,7 @@ On iPhone/iPad, notifications only work after *Add to Home Screen* (iOS 16.4+). 
 explains whichever of these applies, and handles unsupported, blocked, and undecided permission
 states.
 
-The calendar event a jellyfish candidate offers has its own alarms, so it's the one reminder that
+A calendar event has its own alarms, so it's the one reminder that
 arrives with SpaceWatch closed. It's a snapshot: if the launch slips, the event doesn't.
 
 ## How jellyfish are predicted
@@ -64,7 +66,8 @@ src/
   store.ts           App state, localStorage persistence, cross-tab sync, cache/refresh rules
   jellyfish.ts       Which launches light up the sky from a place, and why others don't (pure)
   location.ts        Place lookup and device location
-  calendar.ts        Calendar file for a sighting
+  calendar.ts        Calendar file for a launch
+  map-data.json      Coastlines and borders for the map (built by scripts/map-data.mjs), loaded on demand
   notifications.ts   Permission handling, reminder scheduling, new-launch alerts
   router.ts          Hash routes (#/launch/<id>, #/entity/<type>/<id>/<label>, …)
   app.tsx            Shell: bottom bar (mobile) / side rail (desktop), theme, focus, scroll

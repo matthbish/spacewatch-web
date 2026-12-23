@@ -1,4 +1,4 @@
-import type { Launch } from './domain';
+import { type Launch, hasClockTime } from './domain';
 import { type Place, type Sighting, compass } from './jellyfish';
 
 const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
@@ -18,21 +18,36 @@ function fold(line: string): string {
   return out;
 }
 
+const HOUR = 3_600_000;
+
+/** Only a day or a clock time can go on a calendar; "January 2027" can't. */
+export const canAddToCalendar = (l: Launch) => hasClockTime(l) || ['DAY', 'AM', 'PM'].includes(l.netPrecision ?? '');
+
 /**
  * A calendar event with its own alarms. Browsers can't wake a closed site, so this is the one
  * reminder that arrives whether or not SpaceWatch is open.
  */
-export function sightingCalendar(launch: Launch, place: Place, s: Sighting, url: string, now = Date.now()): string {
-  const alarm = (trigger: string) => ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Possible space jellyfish', `TRIGGER:${trigger}`, 'END:VALARM'];
+export function launchCalendar(launch: Launch, sighting: Sighting | null, place: Place | null, url: string, now = Date.now()): string {
+  const title = `${sighting ? 'Possible jellyfish: ' : ''}${[launch.rocketName, launch.missionName].filter(Boolean).join(' · ')}`;
+  const alarm = (trigger: string) => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escape(title)}`, `TRIGGER:${trigger}`, 'END:VALARM'];
+  const timed = hasClockTime(launch);
+  const day = (ms: number) => stamp(ms).slice(0, 8);
+  const about = [
+    sighting && place && `From ${place.name}, look ${compass(sighting.bearing)} a few minutes after liftoff.`,
+    launch.netIsPrecise ? null : timed ? 'The time is approximate.' : 'No exact time yet.',
+    `Launch times often change, so check SpaceWatch first: ${url}`,
+  ].filter(Boolean).join(' ');
   return [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SpaceWatch//EN', 'BEGIN:VEVENT',
     `UID:${launch.id}@spacewatch-web`,
     `DTSTAMP:${stamp(now)}`,
-    `DTSTART:${stamp(launch.net)}`,
-    `DTEND:${stamp(s.end)}`,
-    `SUMMARY:${escape(`Possible jellyfish: ${launch.missionName}`)}`,
-    `DESCRIPTION:${escape(`From ${place.name}, look ${compass(s.bearing)} a few minutes after liftoff. Launch times often change, so check SpaceWatch first: ${url}`)}`,
-    ...alarm('-P1D'), ...alarm('-PT20M'),
+    ...(timed
+      ? [`DTSTART:${stamp(launch.net)}`, `DTEND:${stamp(sighting?.end ?? launch.net + HOUR / 2)}`]
+      : [`DTSTART;VALUE=DATE:${day(launch.net)}`, `DTEND;VALUE=DATE:${day(launch.net + 24 * HOUR)}`]),
+    `SUMMARY:${escape(title)}`,
+    ...(launch.locationName ? [`LOCATION:${escape(launch.locationName)}`] : []),
+    `DESCRIPTION:${escape(about)}`,
+    ...(timed ? [...alarm('-P1D'), ...alarm(sighting ? '-PT20M' : '-PT1H')] : alarm('-PT12H')),
     'END:VEVENT', 'END:VCALENDAR',
   ].map(fold).join('\r\n') + '\r\n';
 }

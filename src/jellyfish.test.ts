@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Launch } from './domain';
 import {
-  type Place, compass, distanceKm, describeSighting, explainNoCandidates, formatDistance, jellyfishCandidates, jellyfishVerdict,
+  type Place, compass, distanceKm, describeSighting, explainNoCandidates, formatDistance, jellyfishFootprint, jellyfishCandidates, jellyfishVerdict,
   sunElevation,
 } from './jellyfish';
 import { launch } from './test-fixtures';
@@ -94,6 +94,34 @@ describe('what to tell the viewer', () => {
     expect(jellyfishVerdict(l, ORLANDO).visible).toBe(true);
     expect(jellyfishVerdict(l, LONDON).visible).toBe(false);
   });
+});
+
+describe('footprint', () => {
+  const dawn = at('2022-05-06T09:42:00Z', { missionType: 'Resupply' });
+  const nearest = (cells: [number, number][], p: Place) => Math.min(...cells.map(([lat, lon]) => distanceKm(p.lat, p.lon, lat, lon)));
+
+  it('agrees with the verdict for people inside and outside it', () => {
+    const f = jellyfishFootprint(dawn)!;
+    const all = [...f.likely, ...f.possible];
+    expect(f.paths).toHaveLength(1);
+    expect(nearest(all, ORLANDO)).toBeLessThan(60);
+    expect(nearest(all, WINTERVILLE)).toBeLessThan(60);
+    expect(nearest(all, LONDON)).toBeGreaterThan(2000);
+    for (const [lat, lon] of all.filter((_, i) => i % 40 === 0)) {
+      expect(jellyfishVerdict(dawn, { name: 'x', lat, lon }).visible).toBe(true);
+    }
+  });
+  it('separates everywhere-visible from depends-on-the-path', () => {
+    const f = jellyfishFootprint(at('2022-05-06T09:42:00Z'))!;
+    expect(f.paths).toHaveLength(3);
+    expect(f.likely.length).toBeGreaterThan(0);
+    expect(f.possible.length).toBeGreaterThan(0);
+  });
+  it.each([
+    ['at midday', at('2026-06-04T17:00:00Z')],
+    ['with only a date', at('2022-05-06T00:00:00Z', { netPrecision: 'DAY' })],
+    ['from a site whose flight direction is a guess', at('2022-05-06T09:42:00Z', { padLat: 28.2, padLon: 102 })],
+  ])('is nothing for a launch %s', (_, l) => expect(jellyfishFootprint(l)).toBeNull());
 });
 
 describe('candidate list', () => {

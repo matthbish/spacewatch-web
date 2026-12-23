@@ -63,7 +63,7 @@ test('launch details show the outlook, the extra facts, and a calendar file', as
   await expect(page.getByText('Delayed one day for weather.')).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Add to calendar' }).click();
-  expect((await download).suggestedFilename()).toBe('jellyfish-launch.ics');
+  expect((await download).suggestedFilename()).toBe('launch.ics');
   expect(await noHorizontalScroll(page)).toBe(true);
 });
 
@@ -135,4 +135,41 @@ test('the location button lines up with the field above it, tapped or not', asyn
   expect((await button.boundingBox())!.x).toBeCloseTo(field.x, 0);
   await button.hover();
   await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+});
+
+test('any launch with a date can go on the calendar, one with only a month cannot', async ({ page }) => {
+  await open(page, './#/launch/noon');
+  await expect(page.getByRole('button', { name: 'Add to calendar' })).toBeVisible();
+  await page.goto('./#/launch/someday');
+  await expect(page.locator('.detail__date')).toHaveText('No exact time yet');
+  await expect(page.getByRole('button', { name: 'Add to calendar' })).toHaveCount(0);
+});
+
+test('the info button explains the term, and closes by button, Escape, or a tap outside', async ({ page }) => {
+  await open(page, './#/favorites', { place: orlando });
+  const info = page.getByRole('button', { name: 'What is a jellyfish?' });
+  const dialog = page.getByRole('dialog', { name: "What's a space jellyfish?" });
+  for (const close of [
+    () => dialog.getByRole('button', { name: 'Got it' }).click(),
+    () => page.keyboard.press('Escape'),
+    () => page.mouse.click(5, 5),
+  ]) {
+    await info.click();
+    await expect(dialog).toBeVisible();
+    await close();
+    await expect(dialog).toHaveCount(0);
+    await expect(info).toBeFocused();
+  }
+});
+
+test('the map shows the path and viewing area, only when there is one', async ({ page }) => {
+  await open(page, './#/launch/dawn', { place: orlando });
+  const map = page.getByTestId('jellyfish-map');
+  await expect(map.getByText('Orlando, FL')).toBeVisible();
+  await expect(map.locator('.map__path')).toHaveCount(3);
+  await expect(map.locator('.map__land')).toHaveAttribute('d', /^M/);
+  expect(await noHorizontalScroll(page)).toBe(true);
+  await page.goto('./#/launch/noon');
+  await expect(page.getByRole('heading', { level: 1, name: 'Daylight Mission' })).toBeVisible();
+  await expect(map).toHaveCount(0);
 });

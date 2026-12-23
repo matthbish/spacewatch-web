@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
+import { JellyfishInfo } from '../components/JellyfishInfo';
 import { LocationForm } from '../components/LocationForm';
 import { PageHeader } from '../components/PageHeader';
 import { APP_VERSION, CACHE_TTL_HOURS, NEAR_LAUNCH_TTL_HOURS, REPO_URL } from '../config';
@@ -9,13 +10,14 @@ import { INSTALL_STEPS, installPlatform, promptInstall } from '../install';
 import { needsHomeScreenInstall, requestPermission, usePermission } from '../notifications';
 import { type Settings, type ThemeMode, refreshNow, updateSettings, useStore } from '../store';
 
-function Toggle({ id, title, subtitle, checked, onChange, nested = false }: {
+function Toggle({ id, title, subtitle, checked, onChange, nested = false, info }: {
   id: string;
   title: string;
   subtitle?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   nested?: boolean;
+  info?: ComponentChildren;
 }) {
   return (
     <div class={`setting-row${nested ? ' setting-row--nested' : ''}`}>
@@ -23,6 +25,7 @@ function Toggle({ id, title, subtitle, checked, onChange, nested = false }: {
         <span>{title}</span>
         {subtitle && <small id={`${id}-desc`}>{subtitle}</small>}
       </label>
+      {info}
       <input
         id={id}
         type="checkbox"
@@ -155,6 +158,7 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
               <Toggle
                 nested
                 id="notify-jellyfish"
+                info={<JellyfishInfo />}
                 title="Jellyfish candidates"
                 subtitle="Also notify 15 minutes before launches that may glow in your sky"
                 checked={settings.notifyJellyfish}
@@ -170,7 +174,7 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
 
         <Section title="Your location">
           <p class="setting-copy">
-            Finds launches that could look like a glowing jellyfish from where you are.
+            Finds jellyfish launches you could see. <JellyfishInfo />
           </p>
           <LocationForm />
         </Section>

@@ -3,6 +3,7 @@ import { Icon } from '../icons';
 import { explainNoCandidates, jellyfishCandidates, placeLabel, sightingFor } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
 import { type State, isFavorite, setFavorite } from '../store';
+import { JellyfishInfo } from './JellyfishInfo';
 import { LaunchCard } from './LaunchCard';
 import { LocationForm } from './LocationForm';
 
@@ -23,7 +24,10 @@ export function JellyfishCandidates({ state: s, now }: { state: State; now: numb
   return (
     <section class="jellyfish" aria-labelledby="fav-JELLYFISH">
       <div class="jellyfish__head">
-        <h2 class="section-label" id="fav-JELLYFISH">Jellyfish candidates</h2>
+        <div class="with-info">
+          <h2 class="section-label" id="fav-JELLYFISH">Jellyfish candidates</h2>
+          <JellyfishInfo />
+        </div>
         {place && (
           <button ref={placeButton} type="button" class="text-button jellyfish__place" aria-expanded={editing}
             aria-label={`Change location from ${place.name}`} onClick={() => setEditing(!editing)}>
