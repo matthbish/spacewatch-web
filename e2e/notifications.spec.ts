@@ -118,3 +118,80 @@ test('entity favorites auto-apply to launches added later', async ({ page }) => 
   await page.goto('./#/entity/ROCKET/164/Falcon%209%20Block%205');
   await expect(page.getByText('Brand New')).toBeVisible();
 });
+
+test.describe('launch time changes', () => {
+  const electron = (netOffsetMs: number, precision = 'MIN', now = Date.now()) => ({
+    ...dto({ id: 'e1', mission: 'StriX Launch 13', rocketId: 26, rocket: 'Electron', providerId: 147, provider: 'Rocket Lab', location: 'Mahia Peninsula, New Zealand', country: 'NZL', netOffsetMs }, now),
+    net_precision: { abbrev: precision },
+  });
+  const favorite = { 'spacewatch.favorites': [{ type: 'PROVIDER', refId: '147', displayName: 'Rocket Lab', savedAt: 1 }] };
+  const refresh = (page: Page) => page.getByRole('button', { name: 'Refresh launch data' }).click();
+
+  async function open(page: Page, results: unknown[]) {
+    const feed = { results };
+    await page.route('https://ll.thespacedevs.com/**', (route) => route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(feed) }));
+    await page.goto('./');
+    await expect(page.getByTestId('launch-card').first()).toBeVisible();
+    return feed;
+  }
+
+  test('a favorited launch that slips is announced once, with its new time and a link', async ({ page }) => {
+    await stubNotifications(page, 'granted');
+    await seedStorage(page, favorite);
+    const now = Date.now();
+    const feed = await open(page, [electron(50 * HOUR, 'MIN', now)]);
+    expect(await notifications(page)).toEqual([]);
+
+    feed.results = [electron(50 * HOUR + 60_000, 'MIN', now)];
+    await refresh(page);
+    await expect(page.getByText('Launch data updated')).toBeVisible();
+    expect(await notifications(page)).toEqual([]);
+
+    feed.results = [electron(75 * HOUR, 'MIN', now)];
+    await refresh(page);
+    const when = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(now + 75 * HOUR);
+    await expect.poll(() => notifications(page)).toEqual([
+      { title: 'Launch delayed', body: `StriX Launch 13 · Now expected ${when}`, data: { url: '/spacewatch-web/#/launch/e1' } },
+    ]);
+
+    await page.reload();
+    await refresh(page);
+    await expect(page.getByText('Launch data updated')).toBeVisible();
+    expect(await notifications(page)).toEqual([]);
+  });
+
+  test('two open tabs announce it once', async ({ page, context }) => {
+    const other = await context.newPage();
+    const now = Date.now();
+    const feeds = [];
+    for (const tab of [page, other]) {
+      await stubNotifications(tab, 'granted');
+      if (tab === page) await seedStorage(tab, favorite);
+      feeds.push(await open(tab, [electron(50 * HOUR, 'MIN', now)]));
+    }
+    feeds.forEach((feed) => { feed.results = [electron(48 * HOUR, 'MIN', now)]; });
+    await Promise.all([refresh(page), refresh(other)]);
+    await expect(page.getByText('Launch data updated')).toBeVisible();
+    await expect(other.getByText('Launch data updated')).toBeVisible();
+    const all = [...await notifications(page), ...await notifications(other)];
+    expect(all.map((n) => n.title)).toEqual(['Launch moved up']);
+  });
+
+  test('can be switched off, and settings from before it existed turn it on', async ({ page }) => {
+    await stubNotifications(page, 'granted');
+    await seedStorage(page, { ...favorite, 'spacewatch.settings': { theme: 'DARK', notify1h: false } });
+    const now = Date.now();
+    const feed = await open(page, [electron(50 * HOUR, 'MIN', now)]);
+    await page.goto('./#/settings');
+    const toggle = page.getByRole('switch', { name: 'Launch time changes' });
+    await expect(toggle).toBeChecked();
+    await expect(page.getByRole('switch', { name: 'Notify 1 hour before' })).not.toBeChecked();
+    await toggle.uncheck();
+    await page.reload();
+    await expect(toggle).not.toBeChecked();
+    feed.results = [electron(80 * HOUR, 'MIN', now)];
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(page.getByText('Launch data updated')).toBeVisible();
+    expect(await notifications(page)).toEqual([]);
+  });
+});

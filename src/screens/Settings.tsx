@@ -149,6 +149,14 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
               <Toggle nested id="notify-1h" title="Notify 1 hour before" checked={settings.notify1h} onChange={(v) => set({ notify1h: v })} />
               <Toggle
                 nested
+                id="notify-time-changes"
+                title="Launch time changes"
+                subtitle="Notify when a favorited launch or jellyfish candidate gets a new or firm time"
+                checked={settings.notifyTimeChanges}
+                onChange={(v) => set({ notifyTimeChanges: v })}
+              />
+              <Toggle
+                nested
                 id="notify-new"
                 title="New launches for your favorites"
                 subtitle="Notify when a new launch is added for a favorited rocket, provider, launch site, or region"
@@ -165,7 +173,7 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
                 onChange={(v) => set({ notifyJellyfish: v })}
               />
               <p class="hint" data-testid="notification-limitation">
-                Browsers only deliver SpaceWatch reminders while it's open in a tab or running as an installed
+                Browsers only deliver SpaceWatch notifications while it's open in a tab or running as an installed
                 app — websites can't schedule notifications while fully closed.
               </p>
             </>

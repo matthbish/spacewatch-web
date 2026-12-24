@@ -30,7 +30,8 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
   where the next ones will fly. Time can be sped up, and one button
   comes back to your saved location (or finds your current one).
 - **Reminders** — 24 h and 1 h before favorited launches, plus "new launch added" for favorited
-  rockets/providers/sites/regions, via Web Notifications. Permission is only requested when you
+  rockets/providers/sites/regions, via Web Notifications. "Launch delayed" or "Launch moved up" says
+  the new time when a favorited launch or jellyfish candidate shifts. Permission is only requested when you
   first favorite something (or tap *Allow notifications* in Settings).
 - **Settings** — theme (System / Light / Dark), notification toggles, manual refresh, about,
   privacy, and data-source attribution.
@@ -49,6 +50,14 @@ reminder missed by more than 10 minutes is skipped rather than sent late with a 
 On iPhone/iPad, notifications only work after *Add to Home Screen* (iOS 16.4+). The Settings screen
 explains whichever of these applies, and handles unsupported, blocked, and undecided permission
 states.
+
+**Time changes** are noticed when launch data refreshes (see [Caching](#caching)) by comparing each
+tracked launch with the saved copy. In the last 24 hours a shift of 5 minutes counts; before that it
+takes 30, and an "around 2 PM" time has to move by an hour. Smaller shifts stay quiet but add up.
+Dates known only by day, month, or quarter are compared as whole periods, and gaining or losing a
+set time or date counts too. Launches that have flown are left alone, and one that slips out of the
+API's next 30 simply disappears, because nothing says where it went. The alert replaces any reminder
+due at that moment, and more than two changes arrive as one.
 
 A calendar event has its own alarms, so it's the one reminder that
 arrives with SpaceWatch closed. It's a snapshot: if the launch slips, the event doesn't.
@@ -109,7 +118,7 @@ src/
                      controls.ts (touch, mouse, keys), orbits.ts + worker.ts + track.ts (positions),
                      passes.ts (when to look up), GlobeView.tsx (panels), sky.ts + orientation.ts +
                      SkyView.tsx (camera view). Loaded on demand
-  notifications.ts   Permission handling, reminder scheduling, new-launch alerts
+  notifications.ts   Permission handling, reminder scheduling, new-launch and time-change alerts
   router.ts          Hash routes (#/launch/<id>, #/entity/<type>/<id>/<label>, …)
   app.tsx            Shell: bottom bar (mobile) / side rail (desktop), theme, focus, scroll
   components/        Reusable UI (LaunchCard, CountdownText, StatusLabel, …), each with a test
@@ -119,7 +128,8 @@ src/
 ```
 
 **Storage.** Everything lives in `localStorage` under `spacewatch.*` keys: launches, last-refresh
-time, favorites, settings, saved place, and sent-reminder records. Each slice is its own key so a corrupt cache
+time, favorites, settings, saved place, sent-reminder records, and the last known times of launches
+that shifted slightly. Each slice is its own key so a corrupt cache
 can't take favorites with it. IndexedDB would be overkill for ~30 launches.
 
 **Routing.** Hash-based, so deep links and reloads work on GitHub Pages under any base path
@@ -172,7 +182,7 @@ npm run check      # all of the above plus the build — what CI runs
 
 - Unit tests cover countdown math, status mapping, API mapping (missing/malformed fields),
   sorting/filtering, cache merge/retention, refresh rules and every failure mode, favorites
-  persistence, reminder scheduling, and routing.
+  persistence, reminder scheduling, launch time changes, and routing.
 - **Every component in `src/components/` has its own test file.** Add one in the same change as
   the component.
 - Playwright covers startup, navigation and deep links, mobile and desktop layouts, favorites

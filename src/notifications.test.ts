@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Favorite } from './domain';
+import type { Favorite, Launch } from './domain';
 import {
-  REMINDER_GRACE_MS, checkReminders, dueReminders, getPermission, newLaunchMatches, notifyNewLaunches, requestPermission,
+  REMINDER_GRACE_MS, checkReminders, dueReminders, getPermission, launchTimeChanges, newLaunchMatches, notifyNewLaunches,
+  notifyTimeChanges, requestPermission, timeChangeText,
   requestPermissionForFavorite, showNotification as showLaunchNotification,
 } from './notifications';
 import { DEFAULT_SETTINGS, getState, reloadFromStorage, setState, updateSettings } from './store';
@@ -182,5 +183,212 @@ describe('checkReminders', () => {
     checkReminders(getState(), now);
     await new Promise((r) => setTimeout(r, 10));
     expect(FakeNotification.instances).toHaveLength(0);
+  });
+});
+
+describe('launch time changes', () => {
+  const now = Date.parse('2027-01-01T12:00:00Z');
+  const at = (iso: string, more: Partial<Launch> = {}) => launch({ net: Date.parse(iso), ...more });
+  const favs = [fav('LAUNCH', 'l1')];
+  const orlando = { name: 'Orlando, FL', lat: 28.54, lon: -81.38 };
+  const run = (old: Launch[], next: Launch[], known = {}, favorites = favs, place: typeof orlando | null = null) =>
+    launchTimeChanges(old, next, favorites, place, known, now);
+  const kinds = (...args: Parameters<typeof run>) => run(...args).changes.map((c) => c.change);
+  const soon = '2027-01-01T18:00Z';
+
+  it('covers launches tracked directly or through an entity, and no others', () => {
+    const [old, next] = [[at(soon)], [at('2027-01-01T19:00Z')]];
+    expect(kinds(old, next)).toEqual(['DELAYED']);
+    expect(kinds(old, next, {}, [fav('REGION', 'USA:FL')])).toEqual(['DELAYED']);
+    expect(kinds(old, next, {}, [])).toEqual([]);
+  });
+
+  it('adds small shifts up, until they are worth saying', () => {
+    const first = run([at(soon)], [at('2027-01-01T18:03Z')]);
+    expect(first).toMatchObject({ changes: [], known: { l1: { net: Date.parse(soon) } } });
+    const unchanged = run([at('2027-01-01T18:03Z')], [at('2027-01-01T18:03Z')], first.known);
+    expect(unchanged).toMatchObject({ changes: [], known: first.known });
+    const second = run([at('2027-01-01T18:03Z')], [at('2027-01-01T18:06Z')], unchanged.known);
+    expect(second.changes).toHaveLength(1);
+    expect(kinds([at('2027-01-01T18:06Z')], [at('2027-01-01T18:08Z')], second.known)).toEqual([]);
+  });
+
+  it('forgets a shift that was undone, and one for a launch no longer tracked or listed', () => {
+    const { known } = run([at(soon)], [at('2027-01-01T18:03Z')]);
+    const undone = run([at('2027-01-01T18:03Z')], [at(soon)], known);
+    expect(undone.changes).toEqual([]);
+    expect(run([at(soon)], [at(soon)], undone.known)).toEqual({ changes: [], known: {} });
+    expect(run([at('2027-01-01T18:03Z')], [at('2027-01-01T18:04Z')], known, []).known).toEqual({});
+    expect(run([at('2027-01-01T18:03Z')], [], known).known).toEqual({});
+  });
+
+  it('measures from the better-known time once one is given', () => {
+    const { known } = run([at(soon, { netPrecision: 'HR' })], [at('2027-01-01T18:20Z')]);
+    expect(kinds([at('2027-01-01T18:20Z')], [at('2027-01-01T18:50Z')], known)).toEqual(['DELAYED']);
+  });
+
+  it('says nothing about a launch that has gone, or whose liftoff time was corrected', () => {
+    const past = [at('2027-01-01T11:00Z')];
+    expect(kinds(past, [at('2027-01-01T11:20Z')])).toEqual([]);
+    expect(kinds(past, [at('2027-01-01T11:20Z', { status: 'SUCCESS' })])).toEqual([]);
+    expect(kinds(past, [at('2027-01-01T12:20Z', { status: 'IN_FLIGHT' })])).toEqual([]);
+    expect(kinds([at('2027-01-01T11:00Z', { status: 'SUCCESS' })], [at('2027-01-05T11:20Z')])).toEqual([]);
+  });
+
+  it('reports a scrub or a hold given a new time, measured from the last one known', () => {
+    expect(kinds([at('2027-01-01T11:00Z')], [at('2027-01-02T11:00Z')])).toEqual(['DELAYED']);
+    const slipped = run([at('2027-01-01T11:00Z')], [at('2027-01-01T11:50Z', { status: 'HOLD' })]);
+    expect(slipped.changes).toEqual([]);
+    expect(kinds([at('2027-01-01T11:50Z', { status: 'HOLD' })], [at('2027-01-01T12:04Z', { status: 'HOLD' })], slipped.known)).toEqual(['DELAYED']);
+    expect(kinds([at(soon)], [at(soon, { status: 'HOLD' })])).toEqual([]);
+  });
+
+  it('does not guess about new launches, unreadable dates, or a cache without precisions', () => {
+    expect(kinds([], [at(soon)])).toEqual([]);
+    expect(kinds([at(soon, { net: 0 })], [at(soon)])).toEqual([]);
+    expect(kinds([at(soon)], [at(soon, { net: 0 })])).toEqual([]);
+    const old = at('2027-01-31T00:00Z') as Partial<Launch>;
+    delete old.netPrecision;
+    expect(kinds([old as Launch], [at('2027-01-31T00:00Z', { netPrecision: 'M' })])).toEqual([]);
+  });
+
+  describe('for jellyfish candidates', () => {
+    const net = Date.parse('2022-05-06T09:42:00Z');
+    const candidate = launch({ net });
+    const then = net - 10 * HOUR;
+    const watch = (next: Launch, favorites: Favorite[] = []) => launchTimeChanges([candidate], [next], favorites, orlando, {}, then).changes;
+
+    it('says where to look at the new time', () => {
+      const [c] = watch(launch({ net: net + 6 * 60_000 }));
+      expect(timeChangeText(c)).toMatchObject({ title: 'Launch delayed', body: expect.stringMatching(/^Starlink Group 10-1 · Now expected May 6.* · Look \w+ around /) });
+    });
+    it('says when the show is off', () => {
+      const [c] = watch(launch({ net: net + 6 * HOUR }));
+      expect(timeChangeText(c).body).toMatch(/Jellyfish no longer expected$/);
+    });
+    it('does not write one off just because its time is open again', () => {
+      const [c] = watch(launch({ net: Date.parse('2022-05-06T00:00:00Z'), netPrecision: 'DAY' }));
+      expect(timeChangeText(c)).toEqual({ title: 'Launch time no longer set', body: 'Starlink Group 10-1 · Now expected May 6' });
+    });
+    it('leaves alone a launch the user never saw as one', () => {
+      expect(launchTimeChanges([launch({ net: net + 6 * HOUR })], [candidate], [], orlando, {}, then).changes).toEqual([]);
+    });
+  });
+
+  it.each([
+    [{ netPrecision: 'M', net: Date.parse('2027-02-28T00:00Z') }, 'Launch delayed', 'Now expected February 2027'],
+    [{ netPrecision: 'WK', net: Date.parse('2027-02-08T00:00Z') }, 'Launch delayed', 'Now expected week of Feb 8'],
+    [{ netPrecision: 'M', net: Date.parse('2027-01-31T00:00Z') }, 'Launch date no longer set', 'Now expected January 2027'],
+  ])('words the new date only as precisely as it is known', (next, title, when) => {
+    const [c] = run([at('2027-01-10T18:00Z')], [launch(next)]).changes;
+    expect(timeChangeText(c)).toEqual({ title, body: `Starlink Group 10-1 · ${when}` });
+  });
+  it('calls a scrub to the next day, time to come, a delay, wherever the site is', () => {
+    const next = (padLon: number | null) => run([at('2027-01-03T18:00Z')], [at('2027-01-04T00:00Z', { netPrecision: 'DAY', padLon })]).changes.map((c) => c.change);
+    expect(next(-80.6)).toEqual(['DELAYED']);
+    expect(next(177.9)).toEqual(['TIME_UNSET']); // 18:00 UTC is already the 4th in New Zealand
+    expect(next(null)).toEqual(['TIME_UNSET']);
+  });
+  it('words a first firm time without calling it a change', () => {
+    const [c] = run([at('2027-01-31T00:00Z', { netPrecision: 'M' })], [at('2027-01-12T18:00Z')]).changes;
+    expect(timeChangeText(c)).toEqual({ title: 'Launch time set', body: expect.stringMatching(/^Starlink Group 10-1 · Jan 1[23], /) });
+  });
+});
+
+describe('notifyTimeChanges', () => {
+  const now = Date.now();
+  const old = launch({ net: now + 5 * HOUR });
+  const next = launch({ net: now + 6 * HOUR });
+  const settle = () => new Promise((r) => setTimeout(r, 10));
+  beforeEach(() => {
+    FakeNotification.permission = 'granted';
+    setState({ favorites: [fav('PROVIDER', '121')] });
+  });
+
+  it('opens the launch, and says it once even if other tabs fetched the same change', async () => {
+    for (let tab = 0; tab < 3; tab++) notifyTimeChanges([old], [next], now);
+    await settle();
+    expect(FakeNotification.instances).toEqual([{
+      title: 'Launch delayed',
+      options: expect.objectContaining({ tag: 'l1:time', renotify: true, data: { url: expect.stringContaining('#/launch/l1') } }),
+    }]);
+  });
+
+  it('folds several into one', async () => {
+    const many = (net: number) => Array.from({ length: 4 }, (_, i) => launch({ id: `n${i}`, missionName: `Mission ${i}`, net: net + i }));
+    notifyTimeChanges(many(old.net), many(next.net), now);
+    await settle();
+    expect(FakeNotification.instances).toHaveLength(1);
+    expect(FakeNotification.instances[0]).toMatchObject({ title: '4 launch times changed', options: { body: 'Mission 0, Mission 1, and 2 more', data: { url: expect.stringMatching(/#\/$/) } } });
+  });
+
+  it('takes down an earlier alert for a launch the summary now covers, and no other', async () => {
+    const shown = ['n0:time', 'other:time', 'n0:Launching in 1 hour'].map((tag) => ({ tag, close: vi.fn() }));
+    const showNotification = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => ({ active: {}, showNotification, getNotifications: async () => shown }) } });
+    const many = (net: number) => [0, 1, 2].map((i) => launch({ id: `n${i}`, net }));
+    notifyTimeChanges(many(old.net), many(next.net), now);
+    await settle();
+    expect(showNotification).toHaveBeenCalledTimes(1);
+    expect(shown.map((n) => n.close.mock.calls.length)).toEqual([1, 0, 0]);
+  });
+
+  it('takes down a reminder that counted down to the old time', async () => {
+    const shown = ['l1:Launching in 1 hour', 'l1:Possible jellyfish in 1 hour', 'l1:New launch added', 'l2:Launching in 1 hour'].map((tag) => ({ tag, close: vi.fn() }));
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => ({ active: {}, showNotification: vi.fn(async () => {}), getNotifications: async () => shown }) } });
+    notifyTimeChanges([old], [next], now);
+    await settle();
+    expect(shown.map((n) => n.close.mock.calls.length)).toEqual([1, 1, 0, 0]);
+  });
+
+  it('stands in for a reminder due at the same moment', async () => {
+    const moved = launch({ net: now + HOUR });
+    notifyTimeChanges([old], [moved], now);
+    setState({ launches: [moved] });
+    checkReminders(getState(), now);
+    await settle();
+    expect(FakeNotification.instances.map((n) => n.title)).toEqual(['Launch moved up']);
+  });
+  it('leaves later reminders to come as usual', async () => {
+    notifyTimeChanges([launch({ net: now + 30 * HOUR })], [launch({ net: now + 26 * HOUR })], now);
+    setState({ launches: [launch({ net: now + 26 * HOUR })] });
+    checkReminders(getState(), now + 2 * HOUR);
+    await settle();
+    expect(FakeNotification.instances.map((n) => n.title)).toEqual(['Launch moved up', 'Launching in 24 hours']);
+  });
+
+  it.each([
+    ['the setting off', () => updateSettings({ notifyTimeChanges: false })],
+    ['notifications off', () => updateSettings({ notificationsEnabled: false })],
+    ['no permission', () => { FakeNotification.permission = 'default'; }],
+  ])('is silent with %s, never asks, and holds nothing back for later', async (_, off) => {
+    localStorage.setItem('spacewatch.knownTimes', JSON.stringify({ l1: { net: 1, netPrecision: 'MIN' } }));
+    off();
+    notifyTimeChanges([old], [next], now);
+    await settle();
+    expect(FakeNotification.instances).toEqual([]);
+    expect(FakeNotification.requestPermission).not.toHaveBeenCalled();
+    expect(localStorage.getItem('spacewatch.knownTimes')).toBeNull();
+  });
+
+  it.each(['{broken', 'null', '[]', '{"l1":null}', '{"l1":{"net":"x"}}'])('survives a damaged record: %s', async (saved) => {
+    localStorage.setItem('spacewatch.knownTimes', saved);
+    notifyTimeChanges([old], [next], now);
+    await settle();
+    expect(FakeNotification.instances).toHaveLength(1);
+  });
+
+  it('follows the jellyfish setting for launches that are only candidates', async () => {
+    const net = Date.parse('2022-05-06T09:42:00Z');
+    const change = () => notifyTimeChanges([launch({ net })], [launch({ net: net + 6 * 60_000 })], net - 10 * HOUR);
+    setState({ favorites: [], place: { name: 'Orlando, FL', lat: 28.54, lon: -81.38 } });
+    updateSettings({ notifyJellyfish: false });
+    change();
+    await settle();
+    expect(FakeNotification.instances).toHaveLength(0);
+    updateSettings({ notifyJellyfish: true });
+    change();
+    await settle();
+    expect(FakeNotification.instances).toHaveLength(1);
   });
 });

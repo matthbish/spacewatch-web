@@ -15,6 +15,8 @@ export interface Settings {
   notify1h: boolean;
   /** Notify when a new launch appears for a favorited rocket/provider/site/region. */
   notifyNewFavoriteMatches: boolean;
+  /** Notify when a tracked launch is delayed, moved up, or gains or loses a set time. */
+  notifyTimeChanges: boolean;
   /** Remind about launches that may make a jellyfish visible from the saved location. */
   notifyJellyfish: boolean;
   /** Show the quiet "Install app" link at the bottom of pages until the app is installed. */
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notify24h: true,
   notify1h: true,
   notifyNewFavoriteMatches: true,
+  notifyTimeChanges: true,
   notifyJellyfish: true,
   suggestInstall: true,
 };
@@ -181,6 +184,11 @@ type NewLaunchHandler = (newLaunches: Launch[]) => void;
 let onNewLaunches: NewLaunchHandler = () => {};
 export const setNewLaunchHandler = (handler: NewLaunchHandler) => { onNewLaunches = handler; };
 
+type LaunchUpdateHandler = (previous: Launch[], fetched: Launch[]) => void;
+let onLaunchUpdate: LaunchUpdateHandler = () => {};
+/** Runs just before fetched launches replace the cached ones, so it comes ahead of reminders for the new times. */
+export const setLaunchUpdateHandler = (handler: LaunchUpdateHandler) => { onLaunchUpdate = handler; };
+
 let lastFailure = 0;
 let inFlight: Promise<RefreshResult> | null = null;
 
@@ -218,6 +226,7 @@ async function doRefresh(force: boolean): Promise<RefreshResult> {
     const refreshedAt = Date.now();
     const previousIds = new Set(state.launches.map((l) => l.id));
     const hadCache = previousIds.size > 0;
+    onLaunchUpdate(state.launches, fetched);
     setState({ launches: mergeLaunches(state.launches, fetched, refreshedAt), lastRefresh: refreshedAt });
     // On a first-ever fetch everything is "new"; that's not news worth a notification.
     if (hadCache) onNewLaunches(fetched.filter((l) => !previousIds.has(l.id)));

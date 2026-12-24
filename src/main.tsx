@@ -1,11 +1,12 @@
 import { render } from 'preact';
 import { App } from './app';
 import { startInstallListeners } from './install';
-import { notifyNewLaunches, startReminderLoop } from './notifications';
-import { refresh, setNewLaunchHandler, startStoreListeners } from './store';
+import { notifyNewLaunches, notifyTimeChanges, startReminderLoop } from './notifications';
+import { refresh, setLaunchUpdateHandler, setNewLaunchHandler, startStoreListeners } from './store';
 import './styles.css';
 
 setNewLaunchHandler(notifyNewLaunches);
+setLaunchUpdateHandler(notifyTimeChanges);
 startStoreListeners();
 startReminderLoop();
 startInstallListeners();

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS, MANUAL_REFRESH_MIN_MS, TTL_MS, getState, isCacheStale, isFavorite, refresh, refreshNow,
-  reloadFromStorage, setFavorite, setNewLaunchHandler, setPlace, setState, updateSettings,
+  reloadFromStorage, setFavorite, setLaunchUpdateHandler, setNewLaunchHandler, setPlace, setState, updateSettings,
 } from './store';
 import { HOUR, launch, launchDto } from './test-fixtures';
 
@@ -22,6 +22,7 @@ beforeEach(() => {
   reloadFromStorage();
   setState({ refreshing: false, manualRefreshing: false, lastResult: null, online: true, toast: null }, false);
   setNewLaunchHandler(() => {});
+  setLaunchUpdateHandler(() => {});
   setOnline(true);
 });
 
@@ -149,6 +150,21 @@ describe('refresh', () => {
     mockFetch(() => ok({ results: [launchDto(), launchDto({ id: 'l2' })] }));
     await refresh(true);
     expect(handler).toHaveBeenCalledWith([expect.objectContaining({ id: 'l2' })]);
+  });
+});
+
+describe('launch update handler', () => {
+  it('gets both versions before the new one is stored, and nothing from a failed refresh', async () => {
+    const cached = launch({ net: Date.now() + 9 * HOUR });
+    setState({ launches: [cached], lastRefresh: 1 });
+    const handler = vi.fn(() => expect(getState().launches).toEqual([cached]));
+    setLaunchUpdateHandler(handler);
+    mockFetch(() => Promise.resolve(new Response('', { status: 500 })));
+    await refresh(true);
+    expect(handler).not.toHaveBeenCalled();
+    mockFetch(() => ok({ results: [launchDto()] }));
+    expect(await refresh(true)).toEqual({ kind: 'success' });
+    expect(handler).toHaveBeenCalledExactlyOnceWith([cached], [expect.objectContaining({ id: 'l1' })]);
   });
 });
 

@@ -113,10 +113,36 @@ export function formatCountdown(remainingMs: number): string {
   return `T− ${m}m ${s}s`;
 }
 
+/** A launch's time together with how precisely it's known; neither means much alone. */
+export type Net = Pick<Launch, 'net' | 'netPrecision'>;
+
 const CLOCK_PRECISIONS = new Set(['SEC', 'MIN', 'HR']);
 
 /** False when only a day, month, or quarter is known, so a countdown would be made up. */
-export const hasClockTime = (launch: Launch) => !launch.netPrecision || CLOCK_PRECISIONS.has(launch.netPrecision);
+export const hasClockTime = (launch: Net) => !launch.netPrecision || CLOCK_PRECISIONS.has(launch.netPrecision);
+
+/**
+ * The stretch of time a launch's date stands for, start to end. Coarse dates are stamped with a
+ * placeholder moment (a month with its first or last day), so comparing raw stamps means nothing.
+ */
+function netPeriod({ net, netPrecision }: Net): [start: number, end: number] {
+  const p = netPrecision ?? '';
+  if (hasClockTime({ net, netPrecision })) return [net, p === 'HR' ? net + HOUR : net];
+  const date = new Date(net);
+  const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()];
+  const months = (first: number, count: number, y = year): [number, number] => [Date.UTC(y, first), Date.UTC(y, first + count)];
+  if (p === 'M') return months(month, 1);
+  if (/^Q\d$/.test(p)) return months(Math.floor(month / 3) * 3, 3);
+  if (/^H\d$/.test(p)) return months(month < 6 ? 0 : 6, 6);
+  if (p === 'Y') return months(0, 12);
+  // A US fiscal year starts the October before.
+  if (p === 'FY') return months(-3, 15);
+  if (p === 'DEC') return months(0, 120, Math.floor(year / 10) * 10);
+  const start = Date.UTC(year, month, day);
+  if (p === 'AM') return [start, start + 12 * HOUR];
+  if (p === 'PM') return [start + 12 * HOUR, start + 24 * HOUR];
+  return [start, start + (p === 'WK' ? 7 : 1) * 24 * HOUR];
+}
 
 /**
  * When a launch can be assumed gone. One known only by day or month hasn't been missed until that
@@ -127,16 +153,7 @@ function netDeadline(launch: Launch): number {
     // A paused countdown can still resume within the window; capped because some windows run for days.
     return launch.status === 'HOLD' ? Math.max(launch.net, Math.min(launch.windowEnd ?? 0, launch.net + 24 * HOUR)) : launch.net;
   }
-  const date = new Date(launch.net);
-  const [year, month] = [date.getUTCFullYear(), date.getUTCMonth()];
-  const p = launch.netPrecision ?? '';
-  const end = p === 'M' ? Date.UTC(year, month + 1)
-    : /^Q\d$/.test(p) ? Date.UTC(year, (Math.floor(month / 3) + 1) * 3)
-      : /^H\d$/.test(p) ? Date.UTC(year, month < 6 ? 6 : 12)
-        : p === 'Y' || p === 'FY' ? Date.UTC(year + 1, 0)
-          : p === 'DEC' ? Date.UTC((Math.floor(year / 10) + 1) * 10, 0)
-            : Date.UTC(year, month, date.getUTCDate() + (p === 'WK' ? 7 : 1));
-  return end + 12 * HOUR;
+  return netPeriod(launch)[1] + (launch.netPrecision === 'AM' ? 24 : 12) * HOUR;
 }
 
 export const hasPassed = (launch: Launch, now: number) => isFinal(launch.status) || netDeadline(launch) <= now;
@@ -149,6 +166,49 @@ export function awaitingResult(launch: Launch, now: number): boolean {
   return !isFinal(launch.status) && due <= now && now - due < 24 * HOUR;
 }
 export const isSoon = (launch: Launch, now: number) => !hasPassed(launch, now) && hasClockTime(launch) && launch.net - now <= 24 * HOUR;
+
+export type NetChange = 'DELAYED' | 'MOVED_UP' | 'TIME_SET' | 'DATE_SET' | 'TIME_UNSET' | 'DATE_UNSET';
+
+const MINUTE = 60_000;
+/** 2: a clock time, 1: a day, 0: a week or longer. */
+const certainty = (n: Net) => (hasClockTime(n) ? 2 : /^(WK|M|[QH]\d|Y|FY|DEC)$/.test(n.netPrecision!) ? 0 : 1);
+
+/**
+ * What changed between two versions of a launch's time, or null when it isn't worth interrupting
+ * anyone for. In the last day, when people are planning around it, five minutes counts; before
+ * that times are still being tuned, so it takes thirty. An "around 2 PM" is only good to the hour.
+ */
+export function netChange(from: Net, to: Net, now: number, padLon: number | null = null): NetChange | null {
+  if (hasClockTime(from) && hasClockTime(to)) {
+    const moved = to.net - from.net;
+    const enough = from.netPrecision === 'HR' || to.netPrecision === 'HR' ? HOUR
+      : Math.min(from.net, to.net) - now <= 24 * HOUR ? 5 * MINUTE : 30 * MINUTE;
+    return Math.abs(moved) < enough ? null : moved > 0 ? 'DELAYED' : 'MOVED_UP';
+  }
+  const mixed = hasClockTime(from) !== hasClockTime(to);
+  // A date is the launch site's, a clock time is a moment: 9 PM on the 3rd in California is already
+  // the 4th in UTC. Whether the API means the site's date or UTC's isn't always clear, so either
+  // fits. Some zones, like China's, run up to two hours ahead of their longitude; an unknown site
+  // could be anywhere from UTC−10 to UTC+13.
+  const ahead = padLon === null ? 13 : Math.max(0, padLon / 15 + 2);
+  const behind = padLon === null ? 10 : Math.max(0, -padLon / 15);
+  const [[fromStart, fromEnd], [toStart, toEnd]] = [from, to].map((n) => {
+    const [start, end] = netPeriod(n);
+    return mixed && !hasClockTime(n) ? [start - ahead * HOUR, end + behind * HOUR] : [start, end];
+  });
+  if (toStart >= fromEnd) return 'DELAYED';
+  if (toEnd <= fromStart) return 'MOVED_UP';
+  const gained = certainty(to) - certainty(from);
+  if (gained > 0) return hasClockTime(to) ? 'TIME_SET' : 'DATE_SET';
+  if (gained < 0) return certainty(to) === 1 ? 'TIME_UNSET' : 'DATE_UNSET';
+  return null;
+}
+
+/** Whether [a] pins the launch down more tightly than [b]. */
+export function isNarrower(a: Net, b: Net): boolean {
+  const width = (n: Net) => { const [start, end] = netPeriod(n); return end - start; };
+  return width(a) < width(b);
+}
 
 // Only the countries that actually host orbital launch sites today; an unlisted code still
 // works, it just displays as the raw ISO code.

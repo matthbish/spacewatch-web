@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeDataStatus, deriveRegion, formatCountdown, formatLastUpdated, formatNet, hasClockTime, hasPassed, isSoon, isTracked,
+  computeDataStatus, deriveRegion, formatCountdown, formatLastUpdated, formatNet, hasClockTime, hasPassed, isNarrower, isSoon, isTracked,
+  netChange,
   launchMatchesEntity, mapLaunchDto, mapLaunchesResponse, mergeLaunches, recentlyLaunched, statusFromAbbrev,
   timelineLaunches, upcomingOnly,
   awaitingResult, isFinal, timeReached, zeroLabel,
@@ -283,4 +284,76 @@ describe('formatLastUpdated', () => {
   it('reads like "September 14 at 3:42 PM"', () => {
     expect(formatLastUpdated(new Date(2026, 8, 14, 15, 42).getTime())).toMatch(/September 14 at 3:42\s?PM/);
   });
+});
+
+describe('netChange', () => {
+  const now = Date.parse('2027-01-01T12:00:00Z');
+  const at = (iso: string, netPrecision: string | null = 'MIN') => ({ net: Date.parse(iso), netPrecision });
+  const between = (a: ReturnType<typeof at>, b: ReturnType<typeof at>) => netChange(a, b, now);
+
+  it.each([
+    ['4 minutes, launching today', '2027-01-01T18:00Z', '2027-01-01T18:04Z', null],
+    ['5 minutes, launching today', '2027-01-01T18:00Z', '2027-01-01T18:05Z', 'DELAYED'],
+    ['5 minutes earlier, launching today', '2027-01-01T18:00Z', '2027-01-01T17:55Z', 'MOVED_UP'],
+    ['29 minutes, days out', '2027-01-06T18:00Z', '2027-01-06T18:29Z', null],
+    ['30 minutes, days out', '2027-01-06T18:00Z', '2027-01-06T18:30Z', 'DELAYED'],
+    ['into the last day', '2027-01-02T12:10Z', '2027-01-02T11:58Z', 'MOVED_UP'],
+    ['a scrub, seen after the old time passed', '2027-01-01T11:00Z', '2027-01-02T11:00Z', 'DELAYED'],
+  ] as const)('weighs a shift by how close the launch is: %s', (_, a, b, expected) => {
+    expect(between(at(a), at(b))).toBe(expected);
+  });
+
+  it('allows an approximate time its hour', () => {
+    expect(between(at('2027-01-01T18:00Z', 'HR'), at('2027-01-01T18:40Z'))).toBeNull();
+    expect(between(at('2027-01-01T18:40Z'), at('2027-01-01T18:00Z', 'HR'))).toBeNull();
+    expect(between(at('2027-01-01T18:00Z', 'HR'), at('2027-01-01T19:00Z', 'HR'))).toBe('DELAYED');
+  });
+
+  it.each([
+    ['M', '2027-01-31', 'MIN', '2027-01-12T18:00Z', 'TIME_SET'],
+    ['DAY', '2027-01-03', 'MIN', '2027-01-04T05:00Z', 'TIME_SET'], // still the 3rd in California
+    ['DAY', '2027-01-03', 'MIN', '2027-01-02T13:00Z', 'TIME_SET'], // already the 3rd in New Zealand
+    ['DAY', '2027-01-03', 'MIN', '2027-01-04T18:00Z', 'DELAYED'],
+    ['DAY', '2027-01-03', 'MIN', '2027-01-01T18:00Z', 'MOVED_UP'],
+    ['MIN', '2027-01-03T18:00Z', 'DAY', '2027-01-03', 'TIME_UNSET'],
+    ['MIN', '2027-01-03T18:00Z', 'M', '2027-01-31', 'DATE_UNSET'],
+    ['MIN', '2027-01-03T18:00Z', 'M', '2027-02-28', 'DELAYED'],
+    ['MIN', '2027-01-03T18:00Z', 'DAY', '2027-01-05', 'DELAYED'],
+    [null, '2027-01-03T18:00Z', 'DAY', '2027-01-03', 'TIME_UNSET'],
+    ['M', '2027-01-31', 'DAY', '2027-01-12', 'DATE_SET'],
+    ['DAY', '2027-01-12', 'M', '2027-01-31', 'DATE_UNSET'],
+    ['DAY', '2027-01-12', 'DAY', '2027-01-13', 'DELAYED'],
+    ['DAY', '2027-01-12', 'DAY', '2027-01-11', 'MOVED_UP'],
+    ['AM', '2027-01-12', 'PM', '2027-01-12', 'DELAYED'],
+    ['M', '2027-01-31', 'M', '2027-02-28', 'DELAYED'],
+    ['M', '2027-12-31', 'M', '2028-01-31', 'DELAYED'],
+    ['Q1', '2027-03-31', 'Q2', '2027-06-30', 'DELAYED'],
+    ['H1', '2027-06-30', 'H2', '2027-12-31', 'DELAYED'],
+    ['Y', '2027-12-31', 'Y', '2028-12-31', 'DELAYED'],
+    ['FY', '2027-09-30', 'DAY', '2026-11-05', 'DATE_SET'],
+  ] as const)('compares %s %s with %s %s as periods', (p1, a, p2, b, expected) => {
+    expect(between(at(a, p1), at(b, p2))).toBe(expected);
+  });
+
+  it.each([
+    ['M', '2027-01-01', 'M', '2027-01-31'], // a placeholder restamped
+    ['Q1', '2027-03-31', 'M', '2027-02-28'],
+    ['M', '2027-02-28', 'Q1', '2027-03-31'],
+    ['WK', '2027-01-04', 'M', '2027-01-31'],
+    ['DAY', '2027-01-12', 'AM', '2027-01-12'],
+  ] as const)('says nothing when %s %s becomes %s %s', (p1, a, p2, b) => {
+    expect(between(at(a, p1), at(b, p2))).toBeNull();
+  });
+
+  it('knows which of two dates says more', () => {
+    expect(isNarrower(at('2027-02-28', 'M'), at('2027-03-31', 'Q1'))).toBe(true);
+    expect(isNarrower(at('2027-01-01T18:40Z'), at('2027-01-01T18:00Z', 'HR'))).toBe(true);
+    expect(isNarrower(at('2027-01-01T18:40Z'), at('2027-01-01T18:00Z'))).toBe(false);
+  });
+});
+
+it('keeps a morning-only launch upcoming until the day is over', () => {
+  const l = launch({ net: Date.parse('2027-01-12T00:00:00Z'), netPrecision: 'AM' });
+  expect(hasPassed(l, Date.parse('2027-01-13T11:59:00Z'))).toBe(false);
+  expect(hasPassed(l, Date.parse('2027-01-13T12:00:00Z'))).toBe(true);
 });

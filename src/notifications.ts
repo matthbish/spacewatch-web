@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
-import { type Favorite, type Launch, formatClock, hasClockTime, hasPassed, isFinal, isTracked, launchMatchesEntity } from './domain';
+import {
+  type Favorite, type Launch, type Net, type NetChange,
+  byNet, formatClock, formatNet, hasClockTime, hasPassed, isFinal, isNarrower, isTracked, launchMatchesEntity, netChange, timeReached,
+} from './domain';
 import { type Place, type Sighting, compass, sightingFor } from './jellyfish';
 import { paths } from './router';
 import { type Settings, type State, getState, subscribe } from './store';
@@ -17,6 +20,8 @@ const JELLYFISH_LEADS = [
   { id: 'H1', ms: 3_600_000, title: 'Possible jellyfish in 1 hour', setting: 'notify1h' },
   { id: 'M15', ms: 15 * 60_000, title: 'Possible jellyfish in 15 minutes', setting: 'notifyJellyfish' },
 ] as const;
+
+const REMINDER_TITLES = [...LEADS, ...JELLYFISH_LEADS].map((lead) => lead.title);
 
 export const lookText = (s: Sighting) => `Look ${compass(s.bearing)} around ${formatClock(s.start)}`;
 
@@ -85,14 +90,16 @@ export function usePermission(): NotificationPermissionState {
 
 const WORKER_WAIT_MS = 10_000;
 
-async function notify(title: string, body: string, tag: string, path: string) {
+async function notify(title: string, body: string, tag: string, path: string, renotify = false) {
   if (getPermission() !== 'granted') return;
   const url = `${import.meta.env.BASE_URL}${path}`;
-  const options: NotificationOptions = {
+  // TypeScript's DOM types leave out renotify.
+  const options: NotificationOptions & { renotify: boolean } = {
     body,
     icon: `${import.meta.env.BASE_URL}icons/icon-192.png`,
     badge: `${import.meta.env.BASE_URL}icons/favicon-64.png`,
     tag,
+    renotify,
     data: { url },
   };
   try {
@@ -113,9 +120,11 @@ async function notify(title: string, body: string, tag: string, path: string) {
   }
 }
 
+const launchTag = (launch: Launch, title: string) => `${launch.id}:${title}`;
+
 export const showNotification = (title: string, launch: Launch, sighting: Sighting | null = null) => notify(
   title, [sighting && lookText(sighting), launch.missionName, launch.rocketName].filter(Boolean).join(' · '),
-  `${launch.id}:${title}`, paths.launch(launch.id),
+  launchTag(launch, title), paths.launch(launch.id),
 );
 
 export interface DueReminder { key: string; launch: Launch; title: string; sighting: Sighting | null }
@@ -160,6 +169,127 @@ export function notifyNewLaunches(newLaunches: Launch[]) {
   void notify(`${matches.length} new launches added`, `${matches.slice(0, MAX_SEPARATE).map((l) => l.missionName).join(', ')}, and ${more} more`, 'new-launches', paths.home);
 }
 
+// ---- Launch time changes -------------------------------------------------------------------------
+
+const KNOWN_TIMES_KEY = 'spacewatch.knownTimes';
+
+/**
+ * The time the user can be taken to know, for tracked launches where that isn't simply the cached
+ * one. Small shifts are ignored but don't move it, so several of them still add up to an alert.
+ */
+export type KnownTimes = Record<string, Net>;
+
+export interface TimeChange { launch: Launch; change: NetChange; sighting: Sighting | null; lostSighting: boolean }
+
+const FLYING = new Set<Launch['status']>(['IN_FLIGHT', 'DEPLOYED']);
+
+/** Pure: which launches changed time in a way worth saying, and what the user knows from here on. */
+export function launchTimeChanges(
+  previous: Launch[], fetched: Launch[], favorites: Favorite[], place: Place | null, known: KnownTimes, now: number,
+): { changes: TimeChange[]; known: KnownTimes } {
+  const before = new Map(previous.map((l) => [l.id, l]));
+  const next: KnownTimes = {};
+  const changes: TimeChange[] = [];
+  for (const launch of fetched) {
+    const old = before.get(launch.id);
+    // Net 0 is a date that couldn't be read; a missing precision is a cache from before it was kept.
+    if (!old || !old.net || old.netPrecision === undefined || isFinal(old.status) || isFinal(launch.status)) continue;
+    const seen = sightingFor(old, place);
+    if (!seen && !isTracked(launch, favorites)) continue;
+    const from = known[launch.id] ?? { net: old.net, netPrecision: old.netPrecision };
+    const to: Net = { net: launch.net, netPrecision: launch.netPrecision };
+    const same = old.net === to.net && old.netPrecision === to.netPrecision;
+    const over = FLYING.has(launch.status) || hasPassed(launch, now) || timeReached(launch, now);
+    const change = same || over ? null : netChange(from, to, now, launch.padLon);
+    if (change) {
+      const sighting = seen && sightingFor(launch, place);
+      changes.push({ launch, change, sighting, lostSighting: !!seen && !sighting && hasClockTime(launch) });
+    }
+    const knows = change || (!over && isNarrower(to, from)) ? to : from;
+    // Kept through the refresh that settles it, for any other tab still working from the old time.
+    if (!same || knows.net !== to.net || knows.netPrecision !== to.netPrecision) next[launch.id] = knows;
+  }
+  return { changes: changes.sort((a, b) => byNet(a.launch, b.launch)), known: next };
+}
+
+const CHANGE_TITLES: Record<NetChange, string> = {
+  DELAYED: 'Launch delayed',
+  MOVED_UP: 'Launch moved up',
+  TIME_SET: 'Launch time set',
+  DATE_SET: 'Launch date set',
+  TIME_UNSET: 'Launch time no longer set',
+  DATE_UNSET: 'Launch date no longer set',
+};
+
+export function timeChangeText({ launch, change, sighting, lostSighting }: TimeChange): { title: string; body: string } {
+  const when = formatNet(launch, true).replace(/^Week/, 'week');
+  const isSet = change === 'TIME_SET' || change === 'DATE_SET';
+  return {
+    title: CHANGE_TITLES[change],
+    body: [
+      launch.missionName, isSet ? when : `Now expected ${when}`,
+      sighting && lookText(sighting), lostSighting && 'Jellyfish no longer expected',
+    ].filter(Boolean).join(' · '),
+  };
+}
+
+function readKnownTimes(): KnownTimes {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KNOWN_TIMES_KEY) ?? '{}') as Record<string, Net | null>;
+    return Object.fromEntries(Object.entries(saved).filter((e): e is [string, Net] => Number.isFinite(e[1]?.net)));
+  } catch {
+    return {};
+  }
+}
+
+function writeKnownTimes(known: KnownTimes) {
+  try {
+    if (Object.keys(known).length) localStorage.setItem(KNOWN_TIMES_KEY, JSON.stringify(known));
+    else localStorage.removeItem(KNOWN_TIMES_KEY);
+  } catch {
+    // Storage blocked: small shifts just won't add up.
+  }
+}
+
+const changeTag = (launch: Launch) => launchTag(launch, 'time');
+
+async function closeNotifications(tags: string[]) {
+  const registration = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
+  const shown = await registration?.getNotifications?.().catch(() => []);
+  shown?.filter((n) => tags.includes(n.tag)).forEach((n) => n.close());
+}
+
+export function notifyTimeChanges(previous: Launch[], fetched: Launch[], now = Date.now()) {
+  const { favorites, settings, place } = getState();
+  if (!settings.notificationsEnabled || !settings.notifyTimeChanges || getPermission() !== 'granted') {
+    writeKnownTimes({});
+    return;
+  }
+  const watchFrom = settings.notifyJellyfish ? place : null;
+  // Shared through localStorage, and written first, so a second tab refreshing alongside finds nothing left to say.
+  const { changes, known } = launchTimeChanges(previous, fetched, favorites, watchFrom, readKnownTimes(), now);
+  writeKnownTimes(known);
+  if (changes.length > MAX_SEPARATE) {
+    const more = changes.length - MAX_SEPARATE;
+    void notify(`${changes.length} launch times changed`, `${changes.slice(0, MAX_SEPARATE).map((c) => c.launch.missionName).join(', ')}, and ${more} more`, 'time-changes', paths.home, true);
+    // The summary names no times, so earlier alerts for these launches would be left showing wrong ones.
+    void closeNotifications(changes.map((c) => changeTag(c.launch)));
+    return;
+  }
+  // The alert already gives the new time; a reminder falling due at the same moment would only repeat it.
+  const sent = readSent();
+  markSent(sent, dueReminders(changes.map((c) => c.launch), favorites, settings, now, new Set(sent.keys()), place), now);
+  // One already on screen counts down to the old time.
+  void closeNotifications(changes.flatMap((c) => REMINDER_TITLES.map((title) => launchTag(c.launch, title))));
+  changes.forEach((c) => {
+    const { title, body } = timeChangeText(c);
+    // One tag per launch, so a second change replaces the first, whose time is now wrong.
+    void notify(title, body, changeTag(c.launch), paths.launch(c.launch.id), true);
+  });
+}
+
+// ---- Reminders -----------------------------------------------------------------------------------
+
 function readSent(): Map<string, number> {
   try {
     return new Map(Object.entries(JSON.parse(localStorage.getItem(SENT_KEY) ?? '{}') as Record<string, number>));
@@ -168,19 +298,23 @@ function readSent(): Map<string, number> {
   }
 }
 
-export function checkReminders(s: State = getState(), now = Date.now()) {
-  if (getPermission() !== 'granted') return;
-  // Shared through localStorage so two open tabs never both fire the same reminder.
-  const sent = readSent();
-  const due = dueReminders(s.launches, s.favorites, s.settings, now, new Set(sent.keys()), s.place);
-  if (!due.length) return;
-  due.forEach((r) => sent.set(r.key, now));
+function markSent(sent: Map<string, number>, reminders: DueReminder[], now: number) {
+  if (!reminders.length) return;
+  reminders.forEach((r) => sent.set(r.key, now));
   const weekAgo = now - 7 * 86_400_000;
   try {
     localStorage.setItem(SENT_KEY, JSON.stringify(Object.fromEntries([...sent].filter(([, t]) => t > weekAgo))));
   } catch {
     // Storage blocked: worst case a reminder could repeat in another tab.
   }
+}
+
+export function checkReminders(s: State = getState(), now = Date.now()) {
+  if (getPermission() !== 'granted') return;
+  // Shared through localStorage so two open tabs never both fire the same reminder.
+  const sent = readSent();
+  const due = dueReminders(s.launches, s.favorites, s.settings, now, new Set(sent.keys()), s.place);
+  markSent(sent, due, now);
   due.forEach((r) => void showNotification(r.title, r.launch, r.sighting));
 }
 
