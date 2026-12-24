@@ -1,11 +1,12 @@
 import type { SatRec } from 'satellite.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { downloadCalendar } from '../calendar';
 import { CountdownText } from '../components/CountdownText';
 import { GlobePanel } from '../components/GlobePanel';
 import { MessageState } from '../components/MessageState';
 import { type Launch, formatClock, formatLastUpdated, formatNet, hasClockTime, upcomingOnly, zeroLabel } from '../domain';
 import { Icon } from '../icons';
-import { type Place, compass, flightPaths, formatDistance, heightInSky, placeLabel } from '../jellyfish';
+import { type Place, flightPaths, formatDistance, placeLabel } from '../jellyfish';
 import { currentPlace } from '../location';
 import { isPhone } from '../platform';
 import { paths } from '../router';
@@ -17,9 +18,10 @@ import {
   type CoreData, EARTH_KM, type Elements, type LaunchGroup, type LayerId, type RecentData, describeKind, describeOrbit, displayName,
   flightFacts, launchYear, loadCore, loadLayer, loadRecent, locate, toSatrec,
 } from './orbits';
+import { passCalendar } from './passCalendar';
 import type { VisiblePass } from './passes';
 import { Sightings } from './Sightings';
-import { ISS, type Seen, TIANGONG, dockedAt, idInSky, isStation, pair, targets, visibleToEye } from './sightings';
+import { ISS, type Seen, TIANGONG, describeLook, dockedAt, idInSky, isStation, pair, targets, visibleToEye } from './sightings';
 
 type Selection =
   | { kind: 'satellite'; layer: LayerId; index: number; /** The one picked from the list; otherwise the next. */ pass?: VisiblePass }
@@ -56,9 +58,7 @@ function Fact({ label, value }: { label: string; value: string | null }) {
 function describePass(p: VisiblePass, bright: boolean): string {
   const today = new Date().toDateString() === new Date(p.start).toDateString();
   const day = today ? 'Today' : new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).format(p.start);
-  const minutes = Math.max(1, Math.round((p.end - p.start) / 60_000));
-  const toward = compass(p.bearing) === compass(p.endBearing) ? 'moving steadily' : `moving ${compass(p.endBearing)}`;
-  return `${day} at ${formatClock(p.start)}. Look ${compass(p.bearing)} for a ${bright ? 'bright ' : ''}dot ${toward}. It lasts about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} and gets ${heightInSky(p.elevation)}.`;
+  return `${day} at ${formatClock(p.start)}. ${describeLook(p, bright)}`;
 }
 
 /** When to look up for something bright enough to see. */
@@ -84,6 +84,13 @@ function NextPass({ engine, elements, index, place, chosen }: { engine: Engine; 
             : pass ? describePass(pass, isStation(elements.id[index])) : `Not from ${place.name} in the next two weeks.`}
         {place && pass && isPhone() && (
           <a class="button button--tonal globe-facts__sky" href={paths.findInSky(idInSky(elements, index, engine.now()))}><Icon name="camera" />Find it in the sky</a>
+        )}
+        {place && pass && pass.start > Date.now() && (
+          <button type="button" class="text-button globe-facts__calendar" onClick={() => downloadCalendar(
+            passCalendar(elements, index, pass, place, `${location.origin}${import.meta.env.BASE_URL}`), 'satellite-pass.ics',
+          )}>
+            <Icon name="event" />Add to calendar
+          </button>
         )}
       </dd>
     </div>
@@ -283,6 +290,12 @@ export function GlobeView() {
   }, [sheet, engine, core, place, sky]);
   const sightingsScroll = useRef(0);
   const [allSightings, setAllSightings] = useState(false);
+  // A pass picked from the list is only true of the place it was worked out for, which another tab can change.
+  const passesFrom = useRef(place);
+  useEffect(() => {
+    if (!isSamePlace(passesFrom.current, place)) setSelection((s) => (s?.kind === 'satellite' && s.pass ? { ...s, pass: undefined } : s));
+    passesFrom.current = place;
+  }, [place]);
   function chooseSighting({ target, pass }: Seen) {
     if (layers[target.layer] === 'off') toggle(target.layer);
     choose(target.layer, target.index, pass);

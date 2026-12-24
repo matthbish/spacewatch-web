@@ -16,6 +16,17 @@ it('builds an event for any launch, escaped and folded, with its own alarms', ()
   expect(text.split('\r\n').every((line) => new TextEncoder().encode(line).length <= 75)).toBe(true);
 });
 
+it('is written exactly the same way every time, so calendars recognize it', () => {
+  expect(launchCalendar(launch({ net, missionName: 'CRS' }), null, null, URL, net)).toBe([
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SpaceWatch//EN', 'BEGIN:VEVENT', `UID:${launch().id}@spacewatch-web`, 'DTSTAMP:20261224T100000Z',
+    'DTSTART:20261224T100000Z', 'DTEND:20261224T103000Z', 'SUMMARY:Falcon 9 Block 5 · CRS', 'LOCATION:Cape Canaveral SFS\\, FL\\, USA',
+    'DESCRIPTION:Launch times often change\\, so check SpaceWatch first: https:/', ' /x.test/#/launch/l1',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Falcon 9 Block 5 · CRS', 'TRIGGER:-P1D', 'END:VALARM',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Falcon 9 Block 5 · CRS', 'TRIGGER:-PT1H', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR', '',
+  ].join('\r\n'));
+});
+
 it('says where to look when it may be a jellyfish', () => {
   const sighting = { chance: 'LIKELY' as const, start: net + 150_000, end: net + 480_000, visibleMs: 330_000, bearing: 135, endBearing: 90, elevation: 20, distanceKm: 80 };
   const text = unfold(launchCalendar(launch({ net }), sighting, { name: 'Orlando, FL', lat: 28.5, lon: -81.4 }, URL, net));

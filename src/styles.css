@@ -906,6 +906,8 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .globe-facts .detail-row dd { font-size: 15px; line-height: 21px; }
 .globe-facts__sky { width: 100%; justify-content: center; gap: 8px; margin-top: 10px; }
 .globe-facts__sky:hover { text-decoration: none; }
+.globe-facts__calendar { display: flex; width: fit-content; margin: 0 0 -10px; padding: 0; border-radius: 6px; }
+.globe-facts__calendar:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
 .globe-copy { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); margin-bottom: 8px; }
 .globe-copy .countdown { color: var(--on-surface); }
 .globe-subhead { font-size: 13px; font-weight: 500; color: var(--primary); padding: 8px 0 2px; }

@@ -1,3 +1,4 @@
+import { compass, heightInSky } from '../jellyfish';
 import { type CoreData, EARTH_KM, type Elements, type LayerId, describeKind, displayName, locate, toSatrec } from './orbits';
 import type { Sighting, VisiblePass } from './passes';
 
@@ -53,6 +54,13 @@ export function targets({ stations, bright }: CoreData, at: number): { targets: 
 export const pair = (found: Sighting[], list: Target[]): Seen[] => found.map(({ of, ...pass }) => ({ target: list[of], pass }));
 
 export const isEasy = ({ target, pass }: Seen) => target.brilliant || (target.kind === 'Satellite' && pass.elevation >= EASY_ELEVATION);
+
+/** "Look north for a bright dot moving east. It lasts about 4 minutes and gets about halfway up the sky." */
+export function describeLook(p: VisiblePass, bright: boolean): string {
+  const minutes = Math.max(1, Math.round((p.end - p.start) / 60_000));
+  const toward = compass(p.bearing) === compass(p.endBearing) ? 'moving steadily' : `moving ${compass(p.endBearing)}`;
+  return `Look ${compass(p.bearing)} for a ${bright ? 'bright ' : ''}dot ${toward}. It lasts about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} and gets ${heightInSky(p.elevation)}.`;
+}
 
 /** Consecutive runs that start on the same local date. */
 export function byDate(seen: Seen[]): { date: string; at: number; seen: Seen[] }[] {

@@ -20,7 +20,7 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
   When there are none it says why. Each one gets reminders (24 h, 1 h, 15 min).
 - **Jellyfish map** — on a launch's page, the estimated flight path and the area where the plume
   could glow, for any launch that could make one somewhere.
-- **Add to calendar** — any launch with at least a date, with its own alerts.
+- **Add to calendar** — any launch with at least a date, or a satellite pass from its panel on the globe, with its own alerts.
 - **Globe** — a globe to spin and zoom, with real
   day and night and the live positions of space stations, bright satellites, and GPS, plus Starlink,
   every other working satellite, and tracked debris on request. Tap one for its height, speed, and
@@ -61,6 +61,12 @@ due at that moment, and more than two changes arrive as one.
 
 A calendar event has its own alarms, so it's the one reminder that
 arrives with SpaceWatch closed. It's a snapshot: if the launch slips, the event doesn't.
+
+**Satellite passes** get one alarm 15 minutes ahead, when the camera view starts pointing to where it
+will appear; 5 minutes if it's added later than that, and none when it's nearly here. Pass times shift
+as orbits are updated, so passes already added are remembered on the device, and adding one again
+gives the same event its new time in calendars that match events by ID. Another device usually
+arrives at the same ID by itself, but near the turn of an hour it can make a second event.
 
 ## How jellyfish are predicted
 
@@ -112,11 +118,11 @@ src/
   store.ts           App state, localStorage persistence, cross-tab sync, cache/refresh rules
   jellyfish.ts       Which launches light up the sky from a place, and why others don't (pure)
   location.ts        Place lookup and device location
-  calendar.ts        Calendar file for a launch
+  calendar.ts        Calendar files, and the event for a launch
   map-data.json      Coastlines and borders for the map (built by scripts/map-data.mjs), loaded on demand
   globe/             The globe: engine.ts (what to draw when), renderer.ts + shaders.ts (WebGL),
                      controls.ts (touch, mouse, keys), orbits.ts + worker.ts + track.ts (positions),
-                     passes.ts (when to look up), GlobeView.tsx (panels), sky.ts + orientation.ts +
+                     passes.ts (when to look up), passCalendar.ts (its event), GlobeView.tsx (panels), sky.ts + orientation.ts +
                      SkyView.tsx (camera view). Loaded on demand
   notifications.ts   Permission handling, reminder scheduling, new-launch and time-change alerts
   router.ts          Hash routes (#/launch/<id>, #/entity/<type>/<id>/<label>, …)
@@ -128,8 +134,8 @@ src/
 ```
 
 **Storage.** Everything lives in `localStorage` under `spacewatch.*` keys: launches, last-refresh
-time, favorites, settings, saved place, sent-reminder records, and the last known times of launches
-that shifted slightly. Each slice is its own key so a corrupt cache
+time, favorites, settings, saved place, sent-reminder records, the last known times of launches
+that shifted slightly, and upcoming passes added to a calendar. Each slice is its own key so a corrupt cache
 can't take favorites with it. IndexedDB would be overkill for ~30 launches.
 
 **Routing.** Hash-based, so deep links and reloads work on GitHub Pages under any base path
@@ -221,7 +227,8 @@ for public launch-schedule data and launch photos from The Space Devs, public sa
 you open the globe, a check that a launch's webcast link works when you open that launch (sent to
 the site hosting it, such as YouTube), and a place lookup with
 Open-Meteo (or OpenStreetMap, for street addresses) when you submit the location form. Your saved location is rounded to about 1 km and
-stays on your device.
+stays on your device. A satellite pass you add to a calendar names the place it was worked out for, and its
+ID holds the location to the nearest degree (about 70 miles).
 
 ## License
 

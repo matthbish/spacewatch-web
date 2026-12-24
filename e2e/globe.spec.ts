@@ -254,6 +254,7 @@ test('without a location, it offers to set one instead of guessing', async ({ pa
   await button(page, 'Search').click();
   await page.getByLabel('Satellite name').fill('hubble');
   await button(page, 'Hubble Space Telescope').click();
+  await expect(button(page, 'Add to calendar')).toHaveCount(0);
   await page.getByRole('link', { name: 'Set your location to find out when' }).click();
   await expect(page.getByRole('heading', { name: 'Your location' })).toBeFocused();
 });
@@ -496,4 +497,77 @@ test('a panel left open past a pass looks up the next one', async ({ page }) => 
   await page.clock.setSystemTime(Date.parse('2026-12-29T14:30:00Z'));
   await expect(pass).not.toContainText('Today at 11:06 AM.');
   await expect(pass).toContainText(/ at \d+:\d\d [AP]M\. Look|Not from Winterville/);
+});
+
+async function openStation(page: Page) {
+  await drawn(page, 12);
+  await button(page, 'Search').click();
+  await page.getByLabel('Satellite name').fill('international');
+  await page.getByRole('list', { name: 'Results' }).getByRole('button').first().click();
+  await expect(page.getByTestId('next-pass')).toContainText('at 11:06 AM');
+}
+async function calendarText(page: Page) {
+  const download = page.waitForEvent('download');
+  await button(page, 'Add to calendar').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('satellite-pass.ics');
+  return readFileSync(await file.path(), 'utf8').replace(/\r\n /g, '');
+}
+
+test('a pass goes on the calendar at its real time, however fast the globe runs', async ({ page }) => {
+  await open(page);
+  await openStation(page);
+  const first = await calendarText(page);
+  expect(first).toContain('SUMMARY:International Space Station passes over');
+  expect(first).toMatch(/DTSTART:20261229T1106\d\dZ/);
+  expect(first).toContain('Worked out for Winterville\\, NC.');
+  expect(first).toMatch(/#\/globe\/sky\/25544\r\n/);
+  await page.getByRole('button', { name: /^Live/ }).click();
+  await page.getByRole('button', { name: /^1 min\/s/ }).click();
+  await expect(page.getByTestId('globe-clock')).toBeVisible();
+  const again = await calendarText(page);
+  const line = (text: string, name: string) => new RegExp(`${name}:.*`).exec(text)![0];
+  for (const name of ['UID', 'DTSTART', 'DTEND']) expect(line(again, name)).toBe(line(first, name));
+});
+
+test('a pass already underway is for looking up, not the calendar', async ({ page }) => {
+  await open(page, { now: Date.parse('2026-12-29T10:55:00Z') });
+  await openStation(page);
+  await expect(button(page, 'Add to calendar')).toBeVisible();
+  await page.clock.setSystemTime(Date.parse('2026-12-29T11:08:00Z'));
+  await expect(button(page, 'Add to calendar')).toHaveCount(0);
+  await expect(page.getByTestId('next-pass')).toContainText('Today at 11:06 AM');
+});
+
+test('a pass picked for one place is dropped when another tab moves you', async ({ page }) => {
+  await open(page);
+  await drawn(page, 12);
+  await button(page, 'Sightings').click();
+  await page.getByRole('region', { name: 'Sightings' }).getByRole('button', { name: /International Space Station/ }).nth(1).click();
+  const pass = page.getByTestId('next-pass').locator('dd');
+  const said = await pass.textContent();
+  const other = await page.context().newPage();
+  await other.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await other.goto(page.url());
+  await other.evaluate(() => localStorage.setItem('spacewatch.place', JSON.stringify({ name: 'Orlando, FL', lat: 28.54, lon: -81.38 })));
+  await expect(pass).toHaveText(/Look|Not from Orlando/);
+  await expect(pass).not.toHaveText(said!);
+});
+
+test('the calendar button has room under a pass, whichever way the phone is held', async ({ page }, info) => {
+  test.skip(!isMobile(info), 'mobile layout');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page);
+  await openStation(page);
+  for (const [width, height] of [[360, 740], [740, 360], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await button(page, 'Add to calendar').scrollIntoViewIfNeeded();
+    const add = (await button(page, 'Add to calendar').boundingBox())!;
+    const find = (await page.getByRole('link', { name: 'Find it in the sky' }).boundingBox())!;
+    const body = (await page.locator('.globe-panel__body').boundingBox())!;
+    expect(add.y, `${width}`).toBeGreaterThanOrEqual(find.y + find.height);
+    expect(add.height).toBeGreaterThanOrEqual(43);
+    expect(add.y + add.height).toBeLessThanOrEqual(body.y + body.height + 1);
+    expect(await page.locator('.globe-panel__body').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  }
 });
