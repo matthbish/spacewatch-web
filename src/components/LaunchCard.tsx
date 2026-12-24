@@ -10,12 +10,14 @@ import { StatusLabel } from './StatusLabel';
  * Hierarchy is Rocket > Provider > Mission. "Launching soon" gets a barely-there tint and a
  * thin border, never a saturated fill; a launch that already happened quietly fades.
  */
-export function LaunchCard({ launch, isFavorite, onToggleFavorite, now = Date.now(), sighting = null }: {
+export function LaunchCard({ launch, isFavorite, onToggleFavorite, now = Date.now(), sighting = null, sky = null }: {
   launch: Launch;
   isFavorite: boolean;
   onToggleFavorite: () => void;
   now?: number;
   sighting?: Sighting | null;
+  /** The clouds forecast for the sighting, such as "Partly cloudy". */
+  sky?: string | null;
 }) {
   const passed = hasPassed(launch, now);
   const showing = sighting !== null && !isFinal(launch.status) && now < sighting.end;
@@ -35,7 +37,7 @@ export function LaunchCard({ launch, isFavorite, onToggleFavorite, now = Date.no
         {launch.rocketName && <p class="launch-card__mission">{launch.missionName}</p>}
         {showing && (
           <p class="launch-card__jellyfish" data-testid="jellyfish-line">
-            {sighting.chance === 'LIKELY' ? 'Likely jellyfish' : 'Possible jellyfish'} · look {compass(sighting.bearing)} around {formatClock(sighting.start)}
+            {sighting.chance === 'LIKELY' ? 'Likely jellyfish' : 'Possible jellyfish'} · look {compass(sighting.bearing)} around {formatClock(sighting.start)}{sky && <> · <span class="launch-card__sky">{sky.toLowerCase()}</span></>}
           </p>
         )}
         <div class="launch-card__foot">

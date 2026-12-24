@@ -172,6 +172,7 @@ test('lists what to look up for, soonest first, and shows the one you pick', asy
   await button(page, 'Sightings').click();
   const panel = page.getByRole('region', { name: 'Sightings' });
   await expect(panel.getByText("Clouds aren't considered.")).toBeVisible();
+  await expect(panel.getByText('Times more than a week out')).toBeVisible();
   const rows = panel.getByRole('listitem');
   const easy = await rows.count();
   expect(easy).toBeGreaterThan(5);

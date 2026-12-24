@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { type CloudForecast, isCloudForecast, isFor } from './clouds';
 import { API_URL, CACHE_TTL_HOURS, NEAR_LAUNCH_TTL_HOURS, RETRY_AFTER_FAILURE_MINUTES } from './config';
 import {
   type Favorite, type FavoriteType, type Launch, type RefreshResult,
@@ -21,6 +22,8 @@ export interface Settings {
   notifyJellyfish: boolean;
   /** Show the quiet "Install app" link at the bottom of pages until the app is installed. */
   suggestInstall: boolean;
+  /** Ask Open-Meteo about clouds, which means sending it a rounded location: only ever on by choice. */
+  cloudForecast: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -32,6 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyTimeChanges: true,
   notifyJellyfish: true,
   suggestInstall: true,
+  cloudForecast: false,
 };
 
 export interface State {
@@ -41,6 +45,10 @@ export interface State {
   settings: Settings;
   /** Where the user watches from; only ever stored on this device. */
   place: Place | null;
+  /** The last cloud forecast for that place; null whenever forecasts are off. */
+  clouds: CloudForecast | null;
+  /** When asking for one last failed, until one arrives or there's reason to expect better. */
+  cloudsFailedAt: number | null;
   online: boolean;
   refreshing: boolean;
   /** A user-requested refresh (button) is in progress, including its minimum feedback time. */
@@ -61,6 +69,7 @@ const PERSISTED = {
   favorites: 'spacewatch.favorites',
   settings: 'spacewatch.settings',
   place: 'spacewatch.place',
+  clouds: 'spacewatch.clouds',
 } as const;
 type PersistedKey = keyof typeof PERSISTED;
 
@@ -86,13 +95,29 @@ function loadPersisted(): Pick<State, PersistedKey> {
   // A cache saved by an older version is still shown, but counts as never refreshed so the next
   // load fetches the fields it lacks instead of waiting out the TTL.
   const outdated = launches.some((l) => !('imageUrl' in l) || !('padLat' in l));
-  return {
+  const saved = {
     launches,
     lastRefresh: outdated ? null : read(PERSISTED.lastRefresh, (v) => typeof v === 'number', null),
     favorites: read(PERSISTED.favorites, Array.isArray, []),
     settings: { ...DEFAULT_SETTINGS, ...settings },
     place: read<Place | null>(PERSISTED.place, isPlace, null),
+    clouds: read<CloudForecast | null>(PERSISTED.clouds, isCloudForecast, null),
   };
+  // Another tab may have turned forecasts off, or moved, just as this one saved a forecast.
+  const clouds = wantedClouds(saved);
+  if (!clouds) remove(PERSISTED.clouds);
+  return { ...saved, clouds };
+}
+
+const wantedClouds = ({ settings, place, clouds }: Pick<State, 'settings' | 'place' | 'clouds'>) =>
+  (settings.cloudForecast && place && clouds && isFor(clouds, place) ? clouds : null);
+
+function remove(key: string) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Storage blocked: there's nothing in it either.
+  }
 }
 
 let state: State = {
@@ -104,6 +129,7 @@ let state: State = {
   canPromptInstall: false,
   lastResult: null,
   toast: null,
+  cloudsFailedAt: null,
 };
 const listeners = new Set<() => void>();
 
@@ -135,6 +161,11 @@ export function reloadFromStorage() {
   setState(loadPersisted(), false);
 }
 
+/** The forecast alone, so that lists worked out from the saved place aren't started over. */
+export function reloadClouds() {
+  setState({ clouds: loadPersisted().clouds }, false);
+}
+
 export function useStore<T>(selector: (s: State) => T): T {
   const [value, setValue] = useState(() => selector(state));
   useEffect(() => {
@@ -155,10 +186,20 @@ export function setFavorite(type: FavoriteType, refId: string, displayName: stri
   setState({ favorites: favorite ? [...others, { type, refId, displayName, savedAt: Date.now() }] : others });
 }
 
-export const setPlace = (place: Place | null) => setState({ place });
+export function setPlace(place: Place | null) {
+  setState({ place });
+  dropUnwantedClouds();
+}
 
 export function updateSettings(patch: Partial<Settings>) {
   setState({ settings: { ...state.settings, ...patch } });
+  dropUnwantedClouds();
+}
+
+function dropUnwantedClouds() {
+  if (wantedClouds(state)) return;
+  if (state.clouds || state.cloudsFailedAt !== null) setState({ clouds: null, cloudsFailedAt: null }, false);
+  remove(PERSISTED.clouds);
 }
 
 let toastId = 0;
@@ -268,12 +309,13 @@ function finish(result: RefreshResult): RefreshResult {
 /** Wires browser events that keep state honest: connectivity and other tabs' writes. */
 export function startStoreListeners() {
   window.addEventListener('online', () => {
-    setState({ online: true }, false);
+    setState({ online: true, cloudsFailedAt: null }, false);
     void refresh();
   });
   window.addEventListener('offline', () => setState({ online: false }, false));
   window.addEventListener('storage', (e) => {
-    if (e.key === null || Object.values(PERSISTED).includes(e.key as never)) reloadFromStorage();
+    if (e.key === PERSISTED.clouds) reloadClouds();
+    else if (e.key === null || Object.values(PERSISTED).includes(e.key as never)) reloadFromStorage();
   });
 }
 

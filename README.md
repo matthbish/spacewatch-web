@@ -20,6 +20,9 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
   When there are none it says why. Each one gets reminders (24 h, 1 h, 15 min).
 - **Jellyfish map** — on a launch's page, the estimated flight path and the area where the plume
   could glow, for any launch that could make one somewhere.
+- **Cloud forecast** — off until you turn it on, in Settings or from Sightings, because it sends your rough
+  location to Open-Meteo. Then sightings and jellyfish candidates in the next two days say how cloudy it should
+  be, from "Clear" to "Cloudy". Nothing is hidden or reordered because of it.
 - **Add to calendar** — any launch with at least a date, or a satellite pass from its panel on the globe, with its own alerts.
 - **Globe** — a globe to spin and zoom, with real
   day and night and the live positions of space stations, bright satellites, and GPS, plus Starlink,
@@ -75,7 +78,27 @@ is the viewer's sky dark, is the top of the plume in sunlight, and is it above t
 horizon? A launch counts when all three hold for 30 seconds or more. The API doesn't give a flight
 direction, so each plausible one for the site and orbit is tried; if they disagree, or the time is
 approximate, the launch is "possible" rather than "likely". Tests replay eleven launches that
-really did make a jellyfish. Clouds aren't considered.
+really did make a jellyfish. Clouds play no part in it; the [cloud forecast](#how-the-cloud-forecast-works) is shown beside it.
+
+## How the cloud forecast works
+
+With it turned on, `src/useClouds.ts` asks [Open-Meteo](https://open-meteo.com/en/docs) for the hourly cloud
+cover over your location, rounded to 0.1° (about 10 km), and `src/clouds.ts` puts it into words.
+
+- **Only what's needed.** It asks only while a screen shows a sighting or jellyfish launch within reach of the
+  forecast, at most every 2 hours (`CLOUD_TTL_HOURS`) for a place, with one request shared by every screen and tab.
+  After a failure it waits 10 minutes, and it never asks while offline.
+- **Two days ahead** (`CLOUD_AHEAD_HOURS`), and nothing is said beyond that. Clouds at a given hour are among the
+  hardest things to forecast: [ECMWF found](https://www.ecmwf.int/sites/default/files/elibrary/2015/17326-skill-ecmwf-cloudiness-forecasts.pdf)
+  its own, over Europe, were no better than the usual weather for the season from about day 2.
+- **Words.** The US National Weather Service's: clear up to 1/8 of the sky covered, mostly clear to 3/8, partly cloudy
+  to 5/8, mostly cloudy to 7/8, then cloudy. Thin high cloud counts the same as thick, so it errs on the cloudy side:
+  bright things can shine through some "cloudy" skies.
+- **Hours.** Times are requested and matched in UTC, so clock changes can't shift them, and a sighting between
+  two hours gets a value between theirs.
+- **Never stale.** One that can't be replaced says what time it's from, and is dropped after 6 hours
+  (`CLOUD_KEEP_HOURS`). Moving or turning the forecast off deletes it. Calendar events don't include it,
+  because it would be out of date by the time you read it.
 
 ## How the globe works
 
@@ -92,7 +115,7 @@ really did make a jellyfish. Clouds aren't considered.
 - **Sightings.** `passes.ts` finds when each object crosses a dark sky while in sunlight, skipping
   the time it can't be above the horizon. The list starts with the easy ones: space stations at any
   height, and working or retired satellites that pass at least 50° up. How bright each one gets
-  isn't published, so height stands in for it. Clouds aren't considered.
+  isn't published, so height stands in for it. Clouds play no part in what's listed.
 - **Camera view.** `SkyView.tsx` (`#/globe/sky`, or `#/globe/sky/25544` to look for one satellite) draws labels over live video from the phone's
   compass and tilt. Compasses point to magnetic north, so `declination.json` (from the World
   Magnetic Model for 2027, every 10°) corrects them; dragging sideways fixes the few degrees they're
@@ -118,6 +141,8 @@ src/
   store.ts           App state, localStorage persistence, cross-tab sync, cache/refresh rules
   jellyfish.ts       Which launches light up the sky from a place, and why others don't (pure)
   location.ts        Place lookup and device location
+  clouds.ts          Cloud forecast: reading it, what counts as current, and the words for it (pure)
+  useClouds.ts       Fetching the cloud forecast while something on screen needs it
   calendar.ts        Calendar files, and the event for a launch
   map-data.json      Coastlines and borders for the map (built by scripts/map-data.mjs), loaded on demand
   globe/             The globe: engine.ts (what to draw when), renderer.ts + shaders.ts (WebGL),
@@ -134,7 +159,7 @@ src/
 ```
 
 **Storage.** Everything lives in `localStorage` under `spacewatch.*` keys: launches, last-refresh
-time, favorites, settings, saved place, sent-reminder records, the last known times of launches
+time, favorites, settings, saved place, the latest cloud forecast (if turned on), sent-reminder records, the last known times of launches
 that shifted slightly, and upcoming passes added to a calendar. Each slice is its own key so a corrupt cache
 can't take favorites with it. IndexedDB would be overkill for ~30 launches.
 
@@ -188,7 +213,7 @@ npm run check      # all of the above plus the build — what CI runs
 
 - Unit tests cover countdown math, status mapping, API mapping (missing/malformed fields),
   sorting/filtering, cache merge/retention, refresh rules and every failure mode, favorites
-  persistence, reminder scheduling, launch time changes, and routing.
+  persistence, reminder scheduling, launch time changes, cloud forecasts, and routing.
 - **Every component in `src/components/` has its own test file.** Add one in the same change as
   the component.
 - Playwright covers startup, navigation and deep links, mobile and desktop layouts, favorites
@@ -225,12 +250,19 @@ SpaceWatch stores everything on your device, in your browser. It collects no per
 information, has no analytics or tracking, and needs no account. The only network requests are
 for public launch-schedule data and launch photos from The Space Devs, public satellite orbits (from GitHub) when
 you open the globe, a check that a launch's webcast link works when you open that launch (sent to
-the site hosting it, such as YouTube), and a place lookup with
-Open-Meteo (or OpenStreetMap, for street addresses) when you submit the location form. Your saved location is rounded to about 1 km and
-stays on your device. A satellite pass you add to a calendar names the place it was worked out for, and its
+the site hosting it, such as YouTube), a place lookup with
+Open-Meteo (or OpenStreetMap, for street addresses) when you submit the location form, and the cloud forecast if you turn it on.
+
+Your saved location is rounded to about 1 km and stays on your device unless you turn on the cloud forecast, which is off
+by default. Then it's rounded again, to 0.1° (about 10 km, or 6 miles), and sent to Open-Meteo when a screen shows something to see in the
+next two days. Open-Meteo [says](https://open-meteo.com/en/terms) its server logs can hold coordinates and IP addresses, and
+are deleted after 90 days. Turning the forecast off stops the requests and deletes the saved forecast.
+
+A satellite pass you add to a calendar names the place it was worked out for, and its
 ID holds the location to the nearest degree (about 70 miles).
 
 ## License
 
-[MIT](LICENSE). Launch data © The Space Devs, used under their terms. Orbits: CelesTrak. Earth photos: NASA. Icons: Material Icons
+[MIT](LICENSE). Launch data © The Space Devs, used under their terms. Orbits: CelesTrak. Cloud
+forecast: [weather data by Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), put into words. Earth photos: NASA. Icons: Material Icons
 (Apache 2.0).

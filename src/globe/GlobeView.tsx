@@ -1,6 +1,8 @@
 import type { SatRec } from 'satellite.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { downloadCalendar } from '../calendar';
+import { skyAt } from '../clouds';
+import { CloudNote } from '../components/CloudNote';
 import { CountdownText } from '../components/CountdownText';
 import { GlobePanel } from '../components/GlobePanel';
 import { MessageState } from '../components/MessageState';
@@ -11,6 +13,7 @@ import { currentPlace } from '../location';
 import { isPhone } from '../platform';
 import { paths } from '../router';
 import { getState, setPlace, showToast, useNow, useStore } from '../store';
+import { useClouds } from '../useClouds';
 import { Engine, HOME_DISTANCE, LAYER_STYLE, placePoint, startCamera } from './engine';
 import { LAYERS, ON_AT_FIRST, SPEEDS, searchNames, splitName } from './layers';
 import { type Camera, type Vec3, fromLatLon } from './math';
@@ -64,6 +67,7 @@ function describePass(p: VisiblePass, bright: boolean): string {
 /** When to look up for something bright enough to see. */
 function NextPass({ engine, elements, index, place, chosen }: { engine: Engine; elements: Elements; index: number; place: Place | null; chosen?: VisiblePass }) {
   const [pass, setPass] = useState<VisiblePass | null | undefined>(chosen);
+  const clouds = useClouds(place && pass ? pass.start : null);
   const over = !!pass && pass.end <= Date.now();
   const [searches, setSearches] = useState(0);
   useEffect(() => { if (over) setSearches((n) => n + 1); }, [over]);
@@ -82,6 +86,7 @@ function NextPass({ engine, elements, index, place, chosen }: { engine: Engine; 
         {!place ? <a href={paths.location}>Set your location to find out when</a>
           : pass === undefined ? 'Checking…'
             : pass ? describePass(pass, isStation(elements.id[index])) : `Not from ${place.name} in the next two weeks.`}
+        {place && pass && <CloudNote clouds={clouds} sky={skyAt(clouds.forecast, pass.start, Date.now())} />}
         {place && pass && isPhone() && (
           <a class="button button--tonal globe-facts__sky" href={paths.findInSky(idInSky(elements, index, engine.now()))}><Icon name="camera" />Find it in the sky</a>
         )}

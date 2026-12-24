@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/preact';
+import { act, fireEvent, render, screen } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS, getState, setState } from '../store';
 import { Sightings as Controlled } from './Sightings';
 import type { Seen } from './sightings';
 
@@ -20,6 +21,8 @@ const list = [
 ];
 const names = () => screen.getAllByRole('listitem').map((e) => e.querySelector('.globe-list__main')!.firstChild!.textContent);
 
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); setState({ settings: DEFAULT_SETTINGS, clouds: null, place: null, cloudsFailedAt: null }); });
+
 it('lists the easy ones soonest first, and the rest when asked', () => {
   const onChoose = vi.fn();
   render(<Sightings seen={list} searching={false} now={NOW} placeName="Winterville, NC" onChoose={onChoose} />);
@@ -38,4 +41,26 @@ it('says when it is still looking, and when there is nothing', () => {
   expect(screen.getByRole('status').textContent).toMatch(/two weeks/);
   rerender(<Sightings seen={[]} searching={false} now={NOW} placeName="Paris" onChoose={() => {}} />);
   expect(screen.getByText(/Nothing in the next two weeks/)).toBeTruthy();
+});
+
+it('offers a cloud forecast once, then says how cloudy each one should be', async () => {
+  vi.useFakeTimers({ now: NOW });
+  const start = Math.floor(NOW / 3_600_000) * 3600;
+  const fetched = vi.fn(async () => ({ ok: true, json: async () => ({ hourly: {
+    time: Array.from({ length: 56 }, (_, i) => start + i * 3600), cloud_cover: Array.from({ length: 56 }, (_, i) => (i < 5 ? 0 : 50)) } }) }));
+  vi.stubGlobal('fetch', fetched);
+  setState({ place: { name: 'Winterville, NC', lat: 35.53, lon: -77.4 } });
+  const far = seen('Far', 3 * 24 * 60);
+  render(<Sightings seen={[...list, far]} searching={false} now={NOW} placeName="Winterville, NC" onChoose={() => {}} />);
+  expect(screen.getByText(/Clouds aren't considered/).textContent).toMatch(/sends your rough location to Open-Meteo/);
+  expect(fetched).not.toHaveBeenCalled();
+  const order = names();
+  fireEvent.click(screen.getByRole('button', { name: 'Add a cloud forecast' }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(getState().settings.cloudForecast).toBe(true);
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/Clouds aren't considered/)).toBeNull();
+  expect(document.activeElement).toBe(screen.getByTestId('cloud-note'));
+  expect(names()).toEqual(order);
+  expect(screen.getAllByRole('listitem').map((e) => e.querySelector('.sightings__sky-word')?.textContent)).toEqual(['Clear', 'Clear', 'Partly cloudy', undefined]);
 });

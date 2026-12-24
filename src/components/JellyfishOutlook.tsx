@@ -1,9 +1,13 @@
+import { skyAt } from '../clouds';
 import { formatClock } from '../domain';
 import { type Place, type Sighting, describeSighting } from '../jellyfish';
+import { useClouds } from '../useClouds';
+import { CloudNote } from './CloudNote';
 import { JellyfishInfo } from './JellyfishInfo';
 
 /** When and where to look for a launch that should make a jellyfish from the saved location. */
 export function JellyfishOutlook({ place, sighting }: { place: Place; sighting: Sighting }) {
+  const clouds = useClouds(sighting.start);
   return (
     <section class="jellyfish-outlook" data-testid="jellyfish-outlook">
       <div class="with-info">
@@ -14,6 +18,7 @@ export function JellyfishOutlook({ place, sighting }: { place: Place; sighting: 
         {describeSighting(sighting, formatClock)}
         {sighting.chance === 'POSSIBLE' && ' The timing and path could shift.'} You'll need clear skies.
       </p>
+      <CloudNote clouds={clouds} sky={skyAt(clouds.forecast, sighting.start, Date.now())} />
     </section>
   );
 }

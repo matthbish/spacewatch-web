@@ -52,3 +52,13 @@ it('leads with the date, not a countdown, when no time is set', () => {
   expect(screen.queryByTestId('countdown')).toBeNull();
   expect(screen.getByText('January 2099').className).toBe('date-only');
 });
+
+it('adds the clouds forecast to where to look, when there is one', () => {
+  const now = Date.now();
+  const sighting = { chance: 'LIKELY' as const, start: now + HOUR, end: now + 2 * HOUR, visibleMs: 60_000, bearing: 45, endBearing: 90, elevation: 20, distanceKm: 100 };
+  const card = (sky?: string | null) => <LaunchCard launch={launch({ net: now + HOUR })} now={now} sighting={sighting} sky={sky} isFavorite={false} onToggleFavorite={() => {}} />;
+  const { rerender } = render(card('Mostly cloudy'));
+  expect(screen.getByTestId('jellyfish-line').textContent).toMatch(/around \d+:\d\d\s[AP]M · mostly cloudy$/);
+  rerender(card(null));
+  expect(screen.getByTestId('jellyfish-line').textContent).toMatch(/[AP]M$/);
+});

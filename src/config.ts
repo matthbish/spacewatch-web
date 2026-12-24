@@ -25,6 +25,21 @@ export const API_URL = 'https://ll.thespacedevs.com/2.3.0/launches/upcoming/?lim
 /** Open-Meteo's place search: cities and postal codes, with room for far more use than this gets. */
 export const PLACE_SEARCH_URL = 'https://geocoding-api.open-meteo.com/v1/search?count=20&language=en&format=json&name=';
 
+/** Open-Meteo's hourly forecast. Times are asked for as absolute seconds, so no time zone or clock change can shift them. */
+export const CLOUD_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast?hourly=cloud_cover&timeformat=unixtime&timezone=GMT';
+
+/** How long a cloud forecast is used before asking for a newer one. The models behind it run every 1 to 6 hours. */
+export const CLOUD_TTL_HOURS = 2;
+
+/** How long one that couldn't be replaced is still shown, always with its time. By then every model has run again. */
+export const CLOUD_KEEP_HOURS = 6;
+
+/**
+ * How far ahead clouds are worth mentioning. Hour-by-hour cloud is among the first things forecasts
+ * lose: ECMWF found theirs no better than the usual weather for the time of year from about day 2.
+ */
+export const CLOUD_AHEAD_HOURS = 48;
+
 /**
  * OpenStreetMap's geocoder, for the street addresses the search above can't resolve. Its policy rules out search-as-you-type and more than one request a
  * second, so it's only called when someone submits the location form

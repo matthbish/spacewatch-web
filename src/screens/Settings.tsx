@@ -3,7 +3,7 @@ import { useEffect } from 'preact/hooks';
 import { JellyfishInfo } from '../components/JellyfishInfo';
 import { LocationForm } from '../components/LocationForm';
 import { PageHeader } from '../components/PageHeader';
-import { APP_VERSION, CACHE_TTL_HOURS, NEAR_LAUNCH_TTL_HOURS, REPO_URL } from '../config';
+import { APP_VERSION, CACHE_TTL_HOURS, CLOUD_AHEAD_HOURS, NEAR_LAUNCH_TTL_HOURS, REPO_URL } from '../config';
 import { formatLastUpdated } from '../domain';
 import type { SettingsSection } from '../router';
 import { INSTALL_STEPS, installPlatform, promptInstall } from '../install';
@@ -185,6 +185,13 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
             Finds jellyfish launches you could see. <JellyfishInfo />
           </p>
           <LocationForm />
+          <Toggle
+            id="cloud-forecast"
+            title="Cloud forecast"
+            subtitle="Show how cloudy it should be when there's something to see. This sends your rough location to Open-Meteo."
+            checked={settings.cloudForecast}
+            onChange={(v) => set({ cloudForecast: v })}
+          />
         </Section>
 
         <Section title="Appearance">
@@ -224,6 +231,10 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
               <dd>Launch data provided by <a href="https://thespacedevs.com/llapi" target="_blank" rel="noopener noreferrer">The Space Devs — Launch Library 2</a></dd>
             </div>
             <div class="about__row about__row--stacked">
+              <dt>Cloud forecast</dt>
+              <dd>Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo.com</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), put into words by SpaceWatch</dd>
+            </div>
+            <div class="about__row about__row--stacked">
               <dt>Source code</dt>
               <dd>SpaceWatch is open source (MIT). <a href={REPO_URL} target="_blank" rel="noopener noreferrer">View it on GitHub</a></dd>
             </div>
@@ -234,8 +245,10 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
             device. It does not collect personal information, does not use analytics or tracking, and does not require
             an account. The only network requests it makes are to fetch public launch schedule data and launch photos
             from The Space Devs, public satellite orbits from GitHub if you open the globe, a check that a launch's webcast link works when you
-            open that launch (sent to the site hosting it, such as YouTube), and, only when you type a place and tap Find, to look that place up with Open-Meteo or OpenStreetMap.
-            Your saved location is rounded to about a kilometer. The globe's camera view shows video on your screen only; nothing is recorded or sent.
+            open that launch (sent to the site hosting it, such as YouTube), a place lookup with Open-Meteo or OpenStreetMap, only when you type a place and tap Find, and the cloud forecast, only if you turn it on.
+            Your saved location is rounded to about a kilometer and stays on this device unless you turn on the cloud forecast. Then, when a
+            screen shows something to see in the next {CLOUD_AHEAD_HOURS / 24} days, it's rounded again, to about 10 kilometers (6 miles), and sent to Open-Meteo to
+            get the forecast. Turning that off stops it and deletes the forecast. The globe's camera view shows video on your screen only; nothing is recorded or sent.
           </p>
         </Section>
       </div>
