@@ -96,7 +96,8 @@ test('one tap in Sightings adds it, for that list and each pass', async ({ page 
   await button(page, 'Sightings').click();
   const panel = page.getByRole('region', { name: 'Sightings' });
   const rows = panel.getByRole('listitem');
-  await expect(panel.getByText('Times more than a week out')).toBeVisible();
+  await expect(panel.getByText(/Orbits are from Dec 23/)).toBeVisible();
+  await expect(panel.getByText('Checking the next two weeks…')).toHaveCount(0);
   const before = await rows.locator('.sightings__time').allTextContents();
   await expect(panel).toContainText('sends your rough location to Open-Meteo');
   expect(asked).toHaveLength(0);

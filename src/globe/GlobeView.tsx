@@ -14,6 +14,7 @@ import { isPhone } from '../platform';
 import { paths } from '../router';
 import { getState, setPlace, showToast, useNow, useStore } from '../store';
 import { useClouds } from '../useClouds';
+import { describeAge, orbitsAreOld } from './age';
 import { Engine, HOME_DISTANCE, LAYER_STYLE, placePoint, startCamera } from './engine';
 import { LAYERS, ON_AT_FIRST, SPEEDS, searchNames, splitName } from './layers';
 import { type Camera, type Vec3, fromLatLon } from './math';
@@ -32,8 +33,6 @@ type Selection =
   | { kind: 'upcoming'; launch: Launch };
 type Sheet = 'show' | 'launches' | 'sightings' | 'search' | null;
 type LayerState = 'off' | 'loading' | 'on' | 'failed';
-
-const OLD_DATA_MS = 4 * 86_400_000;
 
 /** Beside the globe there's nothing to move it out from under. */
 const PANEL_BESIDE = '(min-width: 840px), (max-height: 480px)';
@@ -65,10 +64,13 @@ function describePass(p: VisiblePass, bright: boolean): string {
 }
 
 /** When to look up for something bright enough to see. */
-function NextPass({ engine, elements, index, place, chosen }: { engine: Engine; elements: Elements; index: number; place: Place | null; chosen?: VisiblePass }) {
+function NextPass({ engine, elements, updated, index, place, chosen }: {
+  engine: Engine; elements: Elements; updated?: number; index: number; place: Place | null; chosen?: VisiblePass;
+}) {
   const [pass, setPass] = useState<VisiblePass | null | undefined>(chosen);
   const clouds = useClouds(place && pass ? pass.start : null);
   const over = !!pass && pass.end <= Date.now();
+  const age = describeAge(updated, Date.now(), 'times');
   const [searches, setSearches] = useState(0);
   useEffect(() => { if (over) setSearches((n) => n + 1); }, [over]);
   useEffect(() => {
@@ -86,13 +88,14 @@ function NextPass({ engine, elements, index, place, chosen }: { engine: Engine; 
         {!place ? <a href={paths.location}>Set your location to find out when</a>
           : pass === undefined ? 'Checking…'
             : pass ? describePass(pass, isStation(elements.id[index])) : `Not from ${place.name} in the next two weeks.`}
+        {place && pass && age && <p class="hint">{age}</p>}
         {place && pass && <CloudNote clouds={clouds} sky={skyAt(clouds.forecast, pass.start, Date.now())} />}
         {place && pass && isPhone() && (
           <a class="button button--tonal globe-facts__sky" href={paths.findInSky(idInSky(elements, index, engine.now()))}><Icon name="camera" />Find it in the sky</a>
         )}
         {place && pass && pass.start > Date.now() && (
           <button type="button" class="text-button globe-facts__calendar" onClick={() => downloadCalendar(
-            passCalendar(elements, index, pass, place, `${location.origin}${import.meta.env.BASE_URL}`), 'satellite-pass.ics',
+            passCalendar(elements, updated, index, pass, place, `${location.origin}${import.meta.env.BASE_URL}`), 'satellite-pass.ics',
           )}>
             <Icon name="event" />Add to calendar
           </button>
@@ -102,8 +105,8 @@ function NextPass({ engine, elements, index, place, chosen }: { engine: Engine; 
   );
 }
 
-function SatelliteFacts({ engine, elements, layer, index, place, docked, pass }: {
-  engine: Engine; elements: Elements; layer: LayerId; index: number; place: Place | null; docked: string[]; pass?: VisiblePass;
+function SatelliteFacts({ engine, elements, updated, layer, index, place, docked, pass }: {
+  engine: Engine; elements: Elements; updated?: number; layer: LayerId; index: number; place: Place | null; docked: string[]; pass?: VisiblePass;
 }) {
   useEverySecond();
   const rec = useMemo(() => toSatrec(elements, index), [elements, index]);
@@ -117,7 +120,7 @@ function SatelliteFacts({ engine, elements, layer, index, place, docked, pass }:
       <Fact label="Launched" value={year ? String(year) : null} />
       {docked.length > 0 && <div class="globe-facts__wide"><Fact label="Docked there now" value={docked.join(', ')} /></div>}
       {visibleToEye(layer, elements.name[index], elements.id[index]) && (
-        <div class="globe-facts__wide"><NextPass engine={engine} elements={elements} index={index} place={place} chosen={pass} /></div>
+        <div class="globe-facts__wide"><NextPass engine={engine} elements={elements} updated={updated} index={index} place={place} chosen={pass} /></div>
       )}
     </dl>
   );
@@ -369,7 +372,6 @@ export function GlobeView() {
   const toGlobe = () => canvas.current?.focus({ preventScroll: true });
   const closeSheet = () => { setSheet(null); toGlobe(); };
   const deselect = () => { setSelection(null); toGlobe(); };
-  const old = core && now - core.updated > OLD_DATA_MS;
 
   return (
     <>
@@ -432,7 +434,7 @@ export function GlobeView() {
             {core && (
               <p class="hint">
                 Orbits updated {formatLastUpdated(core.updated)}, from <a href="https://celestrak.org/" target="_blank" rel="noopener noreferrer">CelesTrak</a>.
-                {old && ' That’s a while ago, so positions may be off.'} Secret satellites aren't published. Earth photos by NASA.
+                {orbitsAreOld(core.updated, now) && ' That’s a while ago, so positions may be off.'} Secret satellites aren't published. Earth photos by NASA.
               </p>
             )}
           </GlobePanel>
@@ -470,7 +472,7 @@ export function GlobeView() {
               : (
                 <>
                   {isPhone() && <a class="button button--tonal sightings__sky" href={paths.sky}><Icon name="camera" />Find them with your camera</a>}
-                  <Sightings seen={sky?.place === place ? sky.seen : []} searching={sky?.place !== place || sky.searching} now={now} placeName={placeLabel(place)}
+                  <Sightings updated={core.updated} seen={sky?.place === place ? sky.seen : []} searching={sky?.place !== place || sky.searching} now={now} placeName={placeLabel(place)}
                 all={allSightings} onAll={setAllSightings} onChoose={chooseSighting} />
                 </>
               )}
@@ -511,7 +513,7 @@ export function GlobeView() {
         {!sheet && engine && selection?.kind === 'satellite' && picked && (
           <GlobePanel title={displayName(picked, selection.index)} subtitle={describeKind(selection.layer, picked.name[selection.index], picked.id[selection.index])}
             onClose={deselect} onHeight={onHeight}>
-            <SatelliteFacts key={`${picked.id[selection.index]}-${selection.pass?.start}`} engine={engine} elements={picked} layer={selection.layer} index={selection.index} place={place} docked={selection.layer === 'stations' ? dockedNow(selection.index) : []} pass={selection.pass} />
+            <SatelliteFacts key={`${picked.id[selection.index]}-${selection.pass?.start}`} engine={engine} elements={picked} updated={core?.updated} layer={selection.layer} index={selection.index} place={place} docked={selection.layer === 'stations' ? dockedNow(selection.index) : []} pass={selection.pass} />
           </GlobePanel>
         )}
         {!sheet && selection?.kind === 'launched' && (

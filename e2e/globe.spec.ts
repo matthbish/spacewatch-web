@@ -412,6 +412,37 @@ test('admits when the orbits are old', async ({ page }) => {
   await open(page, { now: NOW + 9 * 24 * HOUR });
   await button(page, 'Show').click();
   await expect(page.getByText(/positions may be off/)).toBeVisible();
+  await button(page, 'Sightings').click();
+  await expect(page.getByText('Orbits are from Dec 23, 2026, so times can be off by a few minutes.')).toHaveCount(1);
+  await page.getByRole('listitem').getByRole('button', { name: /Space Station/ }).first().click();
+  await expect(page.getByTestId('next-pass')).toContainText('Orbits are from Dec 23, 2026, so times can be off by a few minutes.');
+  const download = page.waitForEvent('download');
+  await button(page, 'Add to calendar').click();
+  const event = readFileSync(await (await download).path(), 'utf8').replace(/\r\n /g, '');
+  expect(event).toContain('Orbits are from Dec 23');
+});
+
+test('a satellite can still be opened when only the main file failed', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page);
+  await page.route('**/orbit-data/core.json', (route) => route.fulfill({ status: 503, body: '' }));
+  await page.reload();
+  await expect(page.getByText("Couldn't load satellite positions.")).toBeVisible();
+  await button(page, 'Show').click();
+  await page.getByRole('switch', { name: 'Starlink' }).click();
+  await button(page, 'Search').click();
+  await page.getByRole('searchbox').fill('starlink');
+  await page.getByRole('list', { name: 'Results' }).getByRole('button').first().click();
+  await expect(page.getByRole('region', { name: /STARLINK/ })).toContainText('Height');
+  expect(errors).toEqual([]);
+});
+
+test("doesn't mention orbits that are a day or two old", async ({ page }) => {
+  await open(page, { now: NOW + 2 * 24 * HOUR });
+  await button(page, 'Sightings').click();
+  await expect(page.getByText(/more than a week out can shift/)).toBeVisible();
+  await expect(page.getByText(/Orbits are from/)).toHaveCount(0);
 });
 
 test('comes back after the phone takes away its graphics memory', async ({ page }) => {

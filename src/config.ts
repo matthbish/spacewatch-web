@@ -91,6 +91,13 @@ export const GEOCODE_URL = 'https://nominatim.openstreetmap.org/search?format=js
 export const ORBIT_DATA_URL = 'https://raw.githubusercontent.com/matthbish/spacewatch-web/orbit-data/';
 
 /**
+ * How old those can get before the app says pass times may be wrong. Air drag alone takes ten days or more
+ * to add a minute, but a station that boosts its orbit by 1 km runs 20 seconds later each day, so by the third day
+ * it's a minute off. Six updates have been missed by then, so a late one is never mentioned.
+ */
+export const ORBITS_OLD_DAYS = 3;
+
+/**
  * The Support page's donation options, in display order. Provider-agnostic: each is just a label,
  * a one-line hint to help people pick, and a URL (Stripe payment links, PayPal.me … work too).
  */

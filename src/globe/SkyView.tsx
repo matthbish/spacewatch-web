@@ -7,6 +7,7 @@ import { type Place, compass, placeLabel, sunVector } from '../jellyfish';
 import { currentPlace } from '../location';
 import { paths } from '../router';
 import { setPlace, showToast, useStore } from '../store';
+import { describeAge } from './age';
 import type { Vec3 } from './math';
 import { type CoreData, loadCore, locate, toSatrec } from './orbits';
 import { allowMotion, allowedBefore, watchPose } from './orientation';
@@ -291,6 +292,7 @@ function Overlay({ core, place, find, onMissing }: { core: CoreData; place: Plac
   const drag = useRef<{ id: number; x: number } | null>(null);
   const seen = up.filter((u) => u.state === 'visible').length;
   const now = Date.now();
+  const age = describeAge(core.updated, now, focus ? 'labels' : 'times');
   return (
     <div class="sky" ref={root}
       onPointerDown={(e) => { if (!(e.target as Element).closest('button, a')) { drag.current = { id: e.pointerId, x: e.clientX }; } }}
@@ -334,6 +336,7 @@ function Overlay({ core, place, find, onMissing }: { core: CoreData; place: Plac
           </>
         )}
         {aimed && seen > 1 && <p class="hint">{seen} visible from {placeLabel(place)} right now</p>}
+        {aimed && age && <p class="hint">{age}</p>}
         {camera === 'off' && <p class="hint">The camera is blocked, so this is the sky without it. You can allow it in your browser's site settings.</p>}
         <p class="hint">
           {nudged ? <button type="button" class="text-button" onClick={() => { nudge.current = 0; setNudged(false); }}>Undo adjustment</button>

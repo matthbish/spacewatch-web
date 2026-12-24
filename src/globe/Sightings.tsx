@@ -5,11 +5,12 @@ import { formatClock } from '../domain';
 import { compass, heightInSky } from '../jellyfish';
 import { updateSettings } from '../store';
 import { useClouds } from '../useClouds';
+import { describeAge } from './age';
 import { type Seen, byDate, dayName, isEasy } from './sightings';
 
 /** Everything to look up for, soonest first. */
-export function Sightings({ seen, searching, now, placeName, all, onAll, onChoose }: {
-  seen: Seen[]; searching: boolean; now: number; placeName: string; all: boolean; onAll: (all: boolean) => void; onChoose: (seen: Seen) => void;
+export function Sightings({ updated, seen, searching, now, placeName, all, onAll, onChoose }: {
+  updated: number; seen: Seen[]; searching: boolean; now: number; placeName: string; all: boolean; onAll: (all: boolean) => void; onChoose: (seen: Seen) => void;
 }) {
   const minute = Math.floor(now / 60_000);
   // Hundreds of rows, and the globe redraws its panels every second.
@@ -34,6 +35,7 @@ export function Sightings({ seen, searching, now, placeName, all, onAll, onChoos
       </ul>
     </section>
   )), [listed, clouds.forecast]);
+  const age = describeAge(updated, now, 'times');
   // Turning clouds on replaces the button that had focus with the line saying where they come from.
   const cloudNote = useRef<HTMLParagraphElement>(null);
   const turnedOn = useRef(false);
@@ -44,6 +46,7 @@ export function Sightings({ seen, searching, now, placeName, all, onAll, onChoos
   return (
     <>
       <p class="hint">From {placeName}, without a telescope. Space stations outshine the stars; the rest look like a faint star gliding by.</p>
+      {age && <p class="hint">{age}</p>}
       {clouds.on ? <CloudNote clouds={clouds} focusRef={cloudNote} /> : (
         <p class="hint">
           Clouds aren't considered.{' '}
@@ -58,7 +61,10 @@ export function Sightings({ seen, searching, now, placeName, all, onAll, onChoos
       </div>
       {list}
       {searching ? <p class="hint" role="status">Checking the next two weeks…</p>
-        : <p class="hint">{list.length === 0 ? 'Nothing in the next two weeks. ' : ''}Times more than a week out can shift by a few minutes.</p>}
+        : <>
+          {list.length === 0 && <p class="hint">Nothing in the next two weeks.</p>}
+          {!age && <p class="hint">Times more than a week out can shift by a few minutes.</p>}
+        </>}
     </>
   );
 }

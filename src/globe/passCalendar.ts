@@ -2,6 +2,7 @@ import { calendarFile } from '../calendar';
 import { stamp } from '../ics';
 import { DEVICE_PLACE_NAME, type Place } from '../jellyfish';
 import { paths } from '../router';
+import { describeAge } from './age';
 import { type Elements, describeKind, displayName } from './orbits';
 import type { VisiblePass } from './passes';
 import { describeLook, idInSky, isStation } from './sightings';
@@ -59,10 +60,11 @@ function passUid(id: number, { start, bearing }: VisiblePass, { lat, lon }: Plac
 }
 
 /** A calendar event for one pass, about whatever is seen: for a docked ship, that's its station. */
-export function passCalendar(elements: Elements, index: number, pass: VisiblePass, place: Place, base: string, now = Date.now()): string {
+export function passCalendar(elements: Elements, updated: number | undefined, index: number, pass: VisiblePass, place: Place, base: string, now = Date.now()): string {
   const id = idInSky(elements, index, now);
   const seen = elements.id.indexOf(id);
   const name = displayName(elements, seen);
+  const age = describeAge(updated, now, 'times');
   const lead = ALARM_MINUTES.find((m) => pass.start - m * MINUTE > now + IMPORT_MS);
   return calendarFile({
     uid: passUid(id, pass, place, now),
@@ -73,7 +75,8 @@ export function passCalendar(elements: Elements, index: number, pass: VisiblePas
       describeLook(pass, isStation(id)),
       id !== elements.id[index] && `${displayName(elements, index)} is docked there.`,
       `Worked out for ${place.name === DEVICE_PLACE_NAME ? 'where you were when you added this' : place.name}. Clouds aren't considered.`,
-      pass.start - elements.epoch[index] > 7 * DAY && 'The time can shift by a few minutes, so check it again closer to the day.',
+      age ? `${age} Check it again before you go out.`
+        : pass.start - elements.epoch[index] > 7 * DAY && 'The time can shift by a few minutes, so check it again closer to the day.',
       `Find it with your phone: ${base}${paths.findInSky(id)}`,
     ].filter(Boolean).join(' '),
     alarms: lead ? [`-PT${lead}M`] : [],

@@ -17,8 +17,8 @@ const pass = (over: Partial<VisiblePass> = {}): VisiblePass => {
   const start = over.start ?? Date.parse('2026-12-26T23:57:30Z');
   return { start, end: start + 5 * MINUTE, bearing: 315, endBearing: 100, elevation: 62, ...over };
 };
-const make = (p = pass(), { elements = stations, index = 0, place = winterville, now = NOW } = {}) =>
-  passCalendar(elements, index, p, place, BASE, now);
+const make = (p = pass(), { elements = stations, index = 0, place = winterville, now = NOW, updated = now }: { elements?: Elements; index?: number; place?: typeof winterville; now?: number; updated?: number } = {}) =>
+  passCalendar(elements, updated, index, p, place, BASE, now);
 const unfold = (text: string) => text.replace(/\r\n /g, '');
 const field = (text: string, name: string) => new RegExp(`^${name}:(.*)$`, 'm').exec(unfold(text))?.[1].trim();
 const uid = (...args: Parameters<typeof make>) => field(make(...args), 'UID');
@@ -42,6 +42,13 @@ describe('the event', () => {
     expect(make(pass({ start: epoch + 8 * DAY }))).toContain('can shift');
     expect(make(pass({ start: epoch + 6 * DAY }))).not.toContain('can shift');
     expect(unfold(make(pass({ start: epoch + 8 * DAY }), { now: epoch + 7.9 * DAY }))).toContain('can shift by a few minutes');
+  });
+
+  it('says when the orbits themselves are old, instead of the usual warning', () => {
+    const text = unfold(make(pass({ start: NOW + 9 * DAY }), { updated: NOW - 3.6 * DAY }));
+    expect(text).toContain('Orbits are from Dec 20\\, so times can be off by a few minutes. Check it again before you go out.');
+    expect(text).not.toContain('can shift');
+    expect(unfold(make(pass({ start: NOW + DAY }), { updated: NOW - 2 * DAY }))).not.toContain('Orbits are from');
   });
 
   it("doesn't call a place it only knows by position 'your location'", () => {

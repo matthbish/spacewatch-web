@@ -1,0 +1,54 @@
+name: Data freshness
+
+# Opens an issue when published satellite orbits or launch data stop updating, and closes it once they're
+# current. It's apart from the workflows it watches because one that never starts can't report itself. It
+# runs after each of them, so either one still running notices the other has stopped, and on every push.
+#
+# The schedule is in freshness-schedule.yml: GitHub pauses workflows that have one after 60 days without
+# repository activity, for every trigger, and the next push has to find this one working.
+on:
+  workflow_call:
+  workflow_run:
+    workflows: [Satellite orbits, Launch data]
+    types: [completed]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # A fork has neither data branch, and would report them missing.
+    if: github.repository == 'matthbish/spacewatch-web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One at a time, so two runs can't both find no issue and open one each.
+    concurrency:
+      group: freshness
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Get the published files
+        run: |
+          mkdir orbit-data launch-data
+          for branch in orbit-data launch-data; do
+            # A failed lookup has to stop here, or GitHub being down would look like missing data.
+            found=$(git ls-remote origin "refs/heads/$branch")
+            if [ -n "$found" ]; then
+              git fetch --depth 1 origin "$branch"
+              git archive FETCH_HEAD | tar -x -C "$branch"
+            fi
+          done
+      - run: node scripts/freshness.mjs orbit-data launch-data
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -111,8 +111,12 @@ cover over your location, rounded to 0.1° (about 10 km), and `src/clouds.ts` pu
   blocks addresses that download too often, so the app never asks it directly.
   [A workflow](.github/workflows/orbits.yml) runs `scripts/orbits.mjs` twice a day, which fetches
   each group once and publishes compact files on the `orbit-data` branch (one commit, replaced each
-  time). A failed download keeps the previous file. GitHub pauses scheduled workflows after 60 days
-  without repository activity; the globe says so when its orbits are more than four days old.
+  time). A failed download keeps the previous file. Another workflow [says when that stops](#when-published-data-stops-updating).
+- **Old orbits.** After three days (`ORBITS_OLD_DAYS`), Sightings, a satellite's next pass, the camera view, and new
+  calendar events say what day the orbits are from and that times can be off by a few minutes; after two weeks, that
+  they can't be relied on. Running SGP4 on real orbits, air drag 50% stronger than expected moves the space stations'
+  passes by 1 to 3 seconds after three days and 30 to 60 after fourteen, but if one boosts its orbit by just
+  1 km, passes shift by 20 seconds a day: a minute by day three.
 - **Positions.** A worker runs the standard SGP4 model (`satellite.js`) for a whole group once a
   minute, and a vertex shader moves each dot along the curve between two of those moments, so
   20,000 objects cost a phone almost nothing. Tests compare positions and visible passes with
@@ -155,7 +159,7 @@ src/
   feed.ts            Links to the calendars to subscribe to, and the steps for each device
   map-data.json      Coastlines and borders for the map (built by scripts/map-data.mjs), loaded on demand
   globe/             The globe: engine.ts (what to draw when), renderer.ts + shaders.ts (WebGL),
-                     controls.ts (touch, mouse, keys), orbits.ts + worker.ts + track.ts (positions),
+                     controls.ts (touch, mouse, keys), orbits.ts + worker.ts + track.ts (positions), age.ts (when orbits are too old),
                      passes.ts (when to look up), passCalendar.ts (its event), GlobeView.tsx (panels), sky.ts + orientation.ts +
                      SkyView.tsx (camera view). Loaded on demand
   notifications.ts   Permission handling, reminder scheduling, new-launch and time-change alerts
@@ -233,6 +237,25 @@ made since it went missing. Open tabs share one request, a failure is quiet and 
 A favorite launch goes away by itself only once it's known to have flown over 30 days ago (`FLOWN_FAVORITE_DAYS`). Otherwise it
 stays until you remove it. One that went missing before version 1.13 has only its name, until the file has more.
 
+## When published data stops updating
+
+The app can't tell anyone but the person using it, so [a third workflow](.github/workflows/freshness.yml) runs
+`scripts/freshness.mjs`, which reads the time inside each published file. If one is too old, missing, or damaged, it opens an
+issue saying what stopped, for how long, and what to do, which GitHub emails to the repository's owner unless they've turned
+that off. There's one issue at a time: it isn't repeated while open, gets a comment if something else stops too, and closes by itself once
+everything is current.
+
+- **What it goes by.** The files, not whether runs passed, because a run that can't download anything keeps the old files and passes.
+- **How old is too old.** Two days. Orbits are due every 12 hours and launch data every 2, but GitHub has started runs
+  over 7 hours late and sometimes drops them; two days means at least three orbit runs in a row went missing, and is still a day before the
+  app mentions it. Recent launches on the globe get four, because they also need Launch Library, which often turns GitHub's shared machines away.
+- **When it checks.** After every run of the other two workflows, on every push to `master`, and four times a day from
+  [a schedule of its own](.github/workflows/freshness-schedule.yml). So either data workflow stopping is noticed by the other, and both stopping by the schedule.
+- **What it can't catch.** If GitHub pauses every schedule at once, as it may after 60 days without repository activity, nothing runs until
+  someone pushes; that push then opens the issue, which is why the check itself has no schedule: GitHub pauses whole workflows that do. The same goes for Actions being down or switched off. Until then the only sign is the app's own note about old orbits.
+
+`node scripts/freshness.mjs <orbit-data directory> <launch-data directory>` checks local copies and only prints what it finds.
+
 ## How the launch calendars work
 
 The same workflow asks Launch Library for the next 100 launches and writes `launches.ics`, plus one like
@@ -248,7 +271,7 @@ what each event said, so an event's version only goes up when something about it
   stays on the old one as "Postponed", and one that's dropped as "Off the schedule", until 30 days after. A launch that
   flew stays for 30 days, with how it ended. A provider's latest launch stays however old, because an empty calendar isn't valid.
 - **When something's wrong.** If Launch Library turns the workflow away, or the list is short, or more than half the
-  launches vanish at once, the previous files stay. If GitHub pauses the workflow, calendars stop changing without saying so.
+  launches vanish at once, the previous files stay. If GitHub pauses the workflow, calendars stop changing without saying so, though [the owner is told](#when-published-data-stops-updating).
 - **When changes arrive** is up to the calendar app. Files suggest every 2 hours, but Outlook aims for about 3 and says it can
   take more than 24, and Google is commonly reported to take 12 to 24.
 - **Alarms.** One, an hour before launches with a clock time. Apple Calendar can show it, and lets you turn it off for the
@@ -285,7 +308,7 @@ npm run check      # all of the above plus the build — what CI runs
 
 - Unit tests cover countdown math, status mapping, API mapping (missing/malformed fields),
   sorting/filtering, cache merge/retention, refresh rules and every failure mode, launch results and calendars, favorites
-  persistence, favorite launches that drop off the schedule, reminder scheduling, launch time changes, cloud forecasts, and routing.
+  persistence, favorite launches that drop off the schedule, reminder scheduling, launch time changes, cloud forecasts, old published data, and routing.
 - **Every component in `src/components/` has its own test file.** Add one in the same change as
   the component.
 - Playwright covers startup, navigation and deep links, mobile and desktop layouts, favorites

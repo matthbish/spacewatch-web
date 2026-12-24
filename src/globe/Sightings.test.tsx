@@ -5,11 +5,12 @@ import { DEFAULT_SETTINGS, getState, setState } from '../store';
 import { Sightings as Controlled } from './Sightings';
 import type { Seen } from './sightings';
 
-function Sightings(props: Omit<Parameters<typeof Controlled>[0], 'all' | 'onAll'>) {
+function Sightings(props: Omit<Parameters<typeof Controlled>[0], 'all' | 'onAll' | 'updated'> & { updated?: number }) {
   const [all, setAll] = useState(false);
-  return <Controlled {...props} all={all} onAll={setAll} />;
+  return <Controlled updated={NOW} {...props} all={all} onAll={setAll} />;
 }
 
+const DAY = 86_400_000;
 const NOW = new Date('2026-12-24T17:00:00').getTime();
 const seen = (name: string, minutes: number, over: { kind?: string; brilliant?: boolean; elevation?: number } = {}): Seen => ({
   target: { layer: 'bright', index: 0, name, kind: over.kind ?? 'Satellite', brilliant: over.brilliant ?? false },
@@ -41,6 +42,18 @@ it('says when it is still looking, and when there is nothing', () => {
   expect(screen.getByRole('status').textContent).toMatch(/two weeks/);
   rerender(<Sightings seen={[]} searching={false} now={NOW} placeName="Paris" onChoose={() => {}} />);
   expect(screen.getByText(/Nothing in the next two weeks/)).toBeTruthy();
+});
+
+it('says once that old orbits make the times uncertain', () => {
+  const props = { seen: list, searching: false, now: NOW, placeName: 'Paris', onChoose: () => {} };
+  const { rerender } = render(<Sightings {...props} updated={NOW - 2.9 * DAY} />);
+  expect(screen.queryByText(/Orbits are from/)).toBeNull();
+  expect(screen.getByText(/more than a week out can shift/)).toBeTruthy();
+  rerender(<Sightings {...props} updated={NOW - 3.1 * DAY} />);
+  expect(screen.getByText('Orbits are from Dec 21, so times can be off by a few minutes.')).toBeTruthy();
+  expect(screen.queryByText(/more than a week out can shift/)).toBeNull();
+  rerender(<Sightings {...props} seen={[]} updated={NOW - 3.1 * DAY} />);
+  expect(screen.getByText('Nothing in the next two weeks.')).toBeTruthy();
 });
 
 it('offers a cloud forecast once, then says how cloudy each one should be', async () => {

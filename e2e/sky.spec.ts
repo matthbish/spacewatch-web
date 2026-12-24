@@ -98,6 +98,7 @@ test('by day it says why there is nothing, and what comes next', async ({ page }
   await button(page, 'Start').click();
   await point(page, 0, 20);
   await expect(page.getByRole('heading', { name: 'Nothing to see right now' })).toBeVisible();
+  await expect(page.getByText('Orbits are from Dec 23, so times can be off by a few minutes.')).toBeVisible();
   await expect(page.getByText(/^Next: .+\. (Today|Tomorrow|\w+day, \w+ \d+) at \d+:\d+ [AP]M, look \w+\.$/)).toBeVisible();
 });
 
@@ -233,4 +234,21 @@ test('an unknown satellite falls back to whatever is up', async ({ page }) => {
   await button(page, 'Start').click();
   await point(page, 190, 0);
   await expect(page.getByRole('heading', { name: 'International Space Station' })).toBeVisible();
+});
+
+test('says when old orbits put things off their labels', async ({ page }) => {
+  await open(page);
+  await button(page, 'Start').click();
+  await expect(page.getByText('Finding north…')).toBeVisible();
+  await expect(page.getByText(/Orbits are from/)).toHaveCount(0);
+  await point(page, 0, 20);
+  await expect(page.getByText('Orbits are from Dec 23, so satellites can be a few minutes ahead of or behind their labels.')).toBeVisible();
+});
+
+test("doesn't mention orbits that are recent", async ({ page }) => {
+  await open(page, { now: Date.parse('2026-12-25T22:30:00Z') });
+  await button(page, 'Start').click();
+  await point(page, 0, 20);
+  await expect(page.locator('.sky__card').getByRole('heading')).toBeVisible();
+  await expect(page.getByText(/Orbits are from/)).toHaveCount(0);
 });

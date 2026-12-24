@@ -1,0 +1,16 @@
+name: Data freshness, on a schedule
+
+# Runs freshness.yml even if both of the workflows it watches have stopped. That file says why this is separate.
+on:
+  schedule:
+    - cron: '7 1,7,13,19 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/freshness.yml
