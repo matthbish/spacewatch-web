@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
+import { CalendarFeed } from '../components/CalendarFeed';
 import { JellyfishInfo } from '../components/JellyfishInfo';
 import { LocationForm } from '../components/LocationForm';
 import { PageHeader } from '../components/PageHeader';
@@ -180,6 +181,14 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
           )}
         </Section>
 
+        <Section title="Calendar">
+          <p class="setting-copy">
+            Subscribe to have upcoming launches on your calendar, kept up to date even while SpaceWatch is closed. For just one
+            provider, open its page from any of its launches.
+          </p>
+          <CalendarFeed />
+        </Section>
+
         <Section title="Your location">
           <p class="setting-copy">
             Finds jellyfish launches you could see. <JellyfishInfo />
@@ -248,7 +257,8 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
             open that launch (sent to the site hosting it, such as YouTube), a place lookup with Open-Meteo or OpenStreetMap, only when you type a place and tap Find, and the cloud forecast, only if you turn it on.
             Your saved location is rounded to about a kilometer and stays on this device unless you turn on the cloud forecast. Then, when a
             screen shows something to see in the next {CLOUD_AHEAD_HOURS / 24} days, it's rounded again, to about 10 kilometers (6 miles), and sent to Open-Meteo to
-            get the forecast. Turning that off stops it and deletes the forecast. The globe's camera view shows video on your screen only; nothing is recorded or sent.
+            get the forecast. Turning that off stops it and deletes the forecast. If you subscribe to a launch calendar, your calendar app
+            gets it from GitHub, not from SpaceWatch, which isn't told. The globe's camera view shows video on your screen only; nothing is recorded or sent.
           </p>
         </Section>
       </div>

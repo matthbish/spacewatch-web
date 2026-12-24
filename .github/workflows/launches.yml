@@ -1,14 +1,15 @@
-name: Launch results
+name: Launch data
 
-# Keeps the launch-data branch, where the app looks up how launches ended, up to date. It's a
-# single commit that's replaced each time, so the repository doesn't grow, and master is never touched.
+# Keeps the launch-data branch up to date: how launches ended, which the app looks up, and the
+# calendars people subscribe to, whose addresses must never change. It's a single commit that's
+# replaced each time, so the repository doesn't grow, and master is never touched.
 on:
   schedule:
     - cron: '41 */2 * * *'
   workflow_dispatch:
   push:
     branches: [master]
-    paths: [scripts/launches.mjs, .github/workflows/launches.yml]
+    paths: [scripts/launches.mjs, src/ics.ts, .github/workflows/launches.yml]
 
 concurrency:
   group: launches
@@ -27,16 +28,24 @@ jobs:
         with:
           node-version: 24
       - name: Start from the published files
+        id: start
         run: |
           mkdir -p launch-data
-          if git fetch --depth 1 origin launch-data; then git archive FETCH_HEAD | tar -x -C launch-data; fi
+          # A failed download has to stop here: starting from nothing would drop calendars people subscribe to.
+          branch=$(git ls-remote origin refs/heads/launch-data)
+          if [ -n "$branch" ]; then
+            git fetch --depth 1 origin launch-data
+            git archive FETCH_HEAD | tar -x -C launch-data
+          fi
       - run: node scripts/launches.mjs launch-data
       - name: Publish
+        # Even if something is still missing, because the rest may be new.
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         run: |
           cd launch-data
           git init -q -b launch-data
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add .
-          git commit -qm 'Update launch results'
+          git commit -qm 'Update launch data'
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" launch-data

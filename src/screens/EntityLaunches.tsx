@@ -1,9 +1,12 @@
+import { canAddToCalendar } from '../calendar';
+import { CalendarFeed } from '../components/CalendarFeed';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { FirstLoad } from '../components/FirstLoad';
 import { LaunchCard } from '../components/LaunchCard';
 import { MessageState } from '../components/MessageState';
 import { PageHeader } from '../components/PageHeader';
 import { type FavoriteType, byNet, launchMatchesEntity } from '../domain';
+import { Icon } from '../icons';
 import { sightingFor } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
 import { firstLoad, isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
@@ -31,6 +34,13 @@ export function EntityLaunchesScreen({ type, id, label }: { type: FavoriteType; 
           }}
         />
       </PageHeader>
+      {/* A provider has a calendar once one of its launches has had a date. */}
+      {type === 'PROVIDER' && launches.some(canAddToCalendar) && (
+        <details class="calendar-details">
+          <summary class="text-button"><Icon name="event" />Subscribe in your calendar</summary>
+          <CalendarFeed providerId={id} />
+        </details>
+      )}
       {waiting ? <FirstLoad state={waiting} /> : launches.length === 0 ? (
         <MessageState icon="rocketLaunch" title="No upcoming launches" body="We couldn't find any scheduled launches for this right now." />
       ) : (

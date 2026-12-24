@@ -25,6 +25,8 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
   location to Open-Meteo. Then sightings and jellyfish candidates in the next two days say how cloudy it should
   be, from "Clear" to "Cloudy". Nothing is hidden or reordered because of it.
 - **Add to calendar** — any launch with at least a date, or a satellite pass from its panel on the globe, with its own alerts.
+- **Subscribe in your calendar** — a calendar of every launch with a date (in Settings) or of one provider's (on its
+  page). Unlike a launch added by hand, it follows the schedule: new launches appear and changed times move.
 - **Globe** — a globe to spin and zoom, with real
   day and night and the live positions of space stations, bright satellites, and GPS, plus Starlink,
   every other working satellite, and tracked debris on request. Tap one for its height, speed, and
@@ -64,7 +66,8 @@ API's next 30 simply disappears, because nothing says where it went. The alert r
 due at that moment, and more than two changes arrive as one.
 
 A calendar event has its own alarms, so it's the one reminder that
-arrives with SpaceWatch closed. It's a snapshot: if the launch slips, the event doesn't.
+arrives with SpaceWatch closed. It's a snapshot: if the launch slips, the event doesn't. The
+[calendars to subscribe to](#how-the-launch-calendars-work) do follow the schedule.
 
 **Satellite passes** get one alarm 15 minutes ahead, when the camera view starts pointing to where it
 will appear; 5 minutes if it's added later than that, and none when it's nearly here. Pass times shift
@@ -145,7 +148,9 @@ src/
   location.ts        Place lookup and device location
   clouds.ts          Cloud forecast: reading it, what counts as current, and the words for it (pure)
   useClouds.ts       Fetching the cloud forecast while something on screen needs it
-  calendar.ts        Calendar files, and the event for a launch
+  ics.ts             The calendar file format, shared with scripts/launches.mjs
+  calendar.ts        The event for a launch added by hand
+  feed.ts            Links to the calendars to subscribe to, and the steps for each device
   map-data.json      Coastlines and borders for the map (built by scripts/map-data.mjs), loaded on demand
   globe/             The globe: engine.ts (what to draw when), renderer.ts + shaders.ts (WebGL),
                      controls.ts (touch, mouse, keys), orbits.ts + worker.ts + track.ts (positions),
@@ -205,6 +210,29 @@ replaced each time). If Launch Library turns it away or the answer looks wrong, 
 - **Nothing depends on it.** Without the file, a launch says "Unknown" once it's off the schedule.
   GitHub pauses scheduled workflows after 60 days without repository activity.
 
+## How the launch calendars work
+
+The same workflow asks Launch Library for the next 100 launches and writes `launches.ics`, plus one like
+`launches-121.ics` for each provider, on the `launch-data` branch. `calendar.json` beside them remembers
+what each event said, so an event's version only goes up when something about it changed.
+
+- **Where they live.** `raw.githubusercontent.com`, as `text/plain`, because GitHub gives no choice there. Calendar
+  apps go by the content; other projects publish calendars for Google, Apple, and Outlook the same way. GitHub Pages would say
+  `text/calendar`, but would mean redeploying the app every two hours, and jsDelivr can be 12 hours behind. GitHub
+  limits how often one address may download; an app that's turned away tries again later. **Subscribers keep
+  the address for good, so never rename the branch or the files.**
+- **What's on them.** Launches with at least a day. One that slips keeps its event, which moves. One that loses its date
+  stays on the old one as "Postponed", and one that's dropped as "Off the schedule", until 30 days after. A launch that
+  flew stays for 30 days, with how it ended. A provider's latest launch stays however old, because an empty calendar isn't valid.
+- **When something's wrong.** If Launch Library turns the workflow away, or the list is short, or more than half the
+  launches vanish at once, the previous files stay. If GitHub pauses the workflow, calendars stop changing without saying so.
+- **When changes arrive** is up to the calendar app. Files suggest every 2 hours, but Outlook aims for about 3 and says it can
+  take more than 24, and Google is commonly reported to take 12 to 24.
+- **Alarms.** One, an hour before launches with a clock time. Apple Calendar can show it, and lets you turn it off for the
+  whole calendar; Google Calendar ignores it.
+- **Twice on one calendar.** Events have different IDs from the ones "Add to calendar" makes, because a calendar app
+  may refuse an event it already has in another calendar. Someone who does both sees both.
+
 ## Support SpaceWatch
 
 A small "Support SpaceWatch" link appears on every page (page footer on mobile, side rail on
@@ -233,7 +261,7 @@ npm run check      # all of the above plus the build — what CI runs
 ```
 
 - Unit tests cover countdown math, status mapping, API mapping (missing/malformed fields),
-  sorting/filtering, cache merge/retention, refresh rules and every failure mode, launch results, favorites
+  sorting/filtering, cache merge/retention, refresh rules and every failure mode, launch results and calendars, favorites
   persistence, reminder scheduling, launch time changes, cloud forecasts, and routing.
 - **Every component in `src/components/` has its own test file.** Add one in the same change as
   the component.
@@ -278,6 +306,9 @@ Your saved location is rounded to about 1 km and stays on your device unless you
 by default. Then it's rounded again, to 0.1° (about 10 km, or 6 miles), and sent to Open-Meteo when a screen shows something to see in the
 next two days. Open-Meteo [says](https://open-meteo.com/en/terms) its server logs can hold coordinates and IP addresses, and
 are deleted after 90 days. Turning the forecast off stops the requests and deletes the saved forecast.
+
+If you subscribe to a launch calendar, your calendar app downloads it from GitHub, not from SpaceWatch, which isn't told.
+For Google Calendar and Outlook.com that's Google's or Microsoft's servers rather than your device.
 
 A satellite pass you add to a calendar names the place it was worked out for, and its
 ID holds the location to the nearest degree (about 70 miles).

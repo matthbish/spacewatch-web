@@ -691,6 +691,17 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .notice--action { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .notice--action .button { min-height: 36px; padding: 0 16px; }
 
+.calendar-feed { max-width: 640px; }
+.calendar-feed__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.calendar-feed__actions .text-button { margin-left: 0; }
+.calendar-feed__link { width: 100%; min-height: 44px; margin-bottom: 8px; padding: 0 14px; border: 1px solid var(--outline); border-radius: var(--radius-sm); background: var(--surface-container-low); font-size: 13px; }
+.calendar-details { padding-bottom: 12px; }
+.calendar-details summary { list-style: none; margin-left: -6px; padding: 0 6px; border-radius: 6px; }
+.calendar-details summary:focus-visible { outline-offset: -2px; }
+.calendar-details summary::-webkit-details-marker { display: none; }
+.calendar-details summary:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.calendar-details .calendar-feed { padding-top: 8px; }
+
 /* Material-style switch built on a native checkbox, so keyboard and screen readers just work. */
 .switch {
   appearance: none;

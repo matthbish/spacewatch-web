@@ -1,4 +1,5 @@
-import { calendarFile, stamp } from '../calendar';
+import { calendarFile } from '../calendar';
+import { stamp } from '../ics';
 import { DEVICE_PLACE_NAME, type Place } from '../jellyfish';
 import { paths } from '../router';
 import { type Elements, describeKind, displayName } from './orbits';

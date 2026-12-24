@@ -41,6 +41,12 @@ export const RESULTS_TTL_HOURS = 2;
 /** How often to look for a new copy once one is due. GitHub's schedule often runs late. */
 export const RESULTS_RECHECK_MINUTES = 30;
 
+/**
+ * The calendars people subscribe to, made by the same workflow: this plus ".ics" for every launch, or
+ * plus "-121.ics" for provider 121. Calendar apps keep these addresses for good, so they can't change.
+ */
+export const LAUNCH_FEED_URL = 'https://raw.githubusercontent.com/matthbish/spacewatch-web/launch-data/launches';
+
 /** Open-Meteo's place search: cities and postal codes, with room for far more use than this gets. */
 export const PLACE_SEARCH_URL = 'https://geocoding-api.open-meteo.com/v1/search?count=20&language=en&format=json&name=';
 

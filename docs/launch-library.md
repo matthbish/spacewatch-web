@@ -1,6 +1,6 @@
 # What SpaceWatch uses from Launch Library 2
 
-The app makes one request, `launches/upcoming/?limit=30&mode=detailed`, checked against live 2.3.0 responses in
+The app itself makes one request, `launches/upcoming/?limit=30&mode=detailed`, checked against live 2.3.0 responses in
 December 2026. Anonymous use is limited to 15 requests an hour.
 
 ## Used
@@ -27,9 +27,15 @@ rather than from anyone's phone, and keeps `id`, `status`, `net`, `net_precision
 `last_updated` for launches with a final status from the past two weeks. `mode=list` is a fraction of the
 size but has no `failreason`. A result usually appears within a day of launch.
 
+## Calendars
+
+The same run asks for `launches/upcoming/?limit=100&mode=normal`, for the [calendars to subscribe to](../README.md#how-the-launch-calendars-work).
+It uses `id`, `net`, `net_precision`, `status`, `failreason`, `rocket.configuration`, `mission.name`, `launch_service_provider`, and
+`pad.location.name`. Both lists together make two requests every two hours.
+
 ## Left out on purpose
 
 - **Agency, rocket, and pad statistics**: a dashboard, not a quiet list.
 - **`flightclub_url`**: has a real trajectory, but on another site's page rather than as data.
 - **`timeline`, `mission_patches`, `program`, `infographic`**: often empty, and another section to scan.
-- **More than 30 launches**: later ones rarely have a firm time, and detailed records are large.
+- **More than 30 launches in the app**: later ones rarely have a firm time, and detailed records are large.
