@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { CountdownText } from '../components/CountdownText';
 import { GlobePanel } from '../components/GlobePanel';
 import { MessageState } from '../components/MessageState';
-import { type Launch, formatClock, formatLastUpdated, formatNet, hasClockTime, upcomingOnly } from '../domain';
+import { type Launch, formatClock, formatLastUpdated, formatNet, hasClockTime, upcomingOnly, zeroLabel } from '../domain';
 import { Icon } from '../icons';
 import { type Place, compass, flightPaths, formatDistance, heightInSky, placeLabel } from '../jellyfish';
 import { currentPlace } from '../location';
@@ -64,14 +64,17 @@ function describePass(p: VisiblePass, bright: boolean): string {
 /** When to look up for something bright enough to see. */
 function NextPass({ engine, elements, index, place, chosen }: { engine: Engine; elements: Elements; index: number; place: Place | null; chosen?: VisiblePass }) {
   const [pass, setPass] = useState<VisiblePass | null | undefined>(chosen);
+  const over = !!pass && pass.end <= Date.now();
+  const [searches, setSearches] = useState(0);
+  useEffect(() => { if (over) setSearches((n) => n + 1); }, [over]);
   useEffect(() => {
-    if (chosen) setPass(chosen);
-    if (!place || chosen) return;
+    if (!place) return;
+    if (chosen && chosen.end > Date.now()) { setPass(chosen); return; }
     let current = true;
     setPass(undefined);
     void engine.nextPass(elements, index, place).then((p) => { if (current) setPass(p); });
     return () => { current = false; };
-  }, [elements, index, place, chosen]);
+  }, [elements, index, place, chosen, searches]);
   return (
     <div class="detail-row" data-testid="next-pass">
       <dt>See it yourself</dt>
@@ -505,7 +508,7 @@ export function GlobeView() {
         {!sheet && selection?.kind === 'upcoming' && (
           <GlobePanel title={selection.launch.missionName} subtitle={selection.launch.rocketName} onClose={deselect} onHeight={onHeight}>
             <p class="globe-copy">
-              <CountdownText net={selection.launch.net} passed={selection.launch.net <= now} /> · {formatNet(selection.launch)}
+              <CountdownText net={selection.launch.net} passed={selection.launch.net <= now} passedLabel={zeroLabel(selection.launch.status)} /> · {formatNet(selection.launch)}
             </p>
             <p class="globe-copy">
               {!flightPaths(selection.launch) ? "Its direction isn't known, so only the launch site is marked."

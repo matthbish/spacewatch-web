@@ -32,7 +32,12 @@ function serviceWorker(): Plugin {
       // The globe's photos are bigger than the rest of the app, and it needs a connection anyway.
       const built = Object.keys(bundle).filter((p) => !/earth-(day|night)/.test(p));
       const files = [...new Set(['./', 'index.html', ...built, ...publicFiles])].sort();
-      const version = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
+      // Files without a hash in their name count by content, or changing only those would leave the old ones cached.
+      const page = bundle['index.html'];
+      const hash = createHash('sha256').update(files.join('\n'));
+      if (page?.type === 'asset') hash.update(page.source);
+      for (const path of publicFiles) hash.update(readFileSync(join('public', path)));
+      const version = hash.digest('hex').slice(0, 12);
       const source = readFileSync('src/sw-template.js', 'utf8')
         .replace('__PRECACHE__', JSON.stringify(files))
         .replace('__VERSION__', version);

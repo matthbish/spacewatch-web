@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Vec3 } from './math';
+import { ecfToLookAngles } from 'satellite.js';
+import { RAD, type Vec3, fromLatLon } from './math';
+import { EARTH_KM } from './orbits';
 import {
   azimuthOf, declination, ease, elevationOf, fromAzimuth, guide, horizonAt, landmarks, moonPosition, place2d, poseFrom, sightTo, turned, viewOf,
 } from './sky';
@@ -24,6 +26,18 @@ describe('where things are', () => {
       expect(Math.abs(elevationOf(d) - elevation), name).toBeLessThan(0.7);
     }
     expect([...up.values()].every((d) => d[2] > 0)).toBe(true);
+  });
+  it('allows for the Earth’s bulge, which matters most overhead', () => {
+    for (const place of [winterville, { name: '', lat: 60, lon: 10 }, { name: '', lat: -33.9, lon: 151.2 }]) {
+      for (const [dLat, dLon] of [[0.3, 0], [3, 4], [-6, 2]]) {
+        const at = fromLatLon(place.lat + dLat, place.lon + dLon, 1 + 420 / EARTH_KM);
+        const [x, y, z] = at.map((n) => n * EARTH_KM);
+        const exact = ecfToLookAngles({ latitude: place.lat * RAD, longitude: place.lon * RAD, height: 0 }, { x, y, z });
+        const { direction } = sightTo(at, horizonAt(place));
+        const wanted = fromAzimuth(exact.azimuth / RAD, exact.elevation / RAD);
+        expect(Math.hypot(...direction.map((n, i) => n - wanted[i])) / RAD).toBeLessThan(0.05);
+      }
+    }
   });
   it('allows for the Moon being close', () => {
     const at = moonPosition(Date.parse('2026-12-24T00:00:00Z'));

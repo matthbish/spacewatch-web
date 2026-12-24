@@ -23,3 +23,11 @@ it('shows a progress line while busy', () => {
   rerender(<PageHeader title="Globe" busy busyLabel="Loading the globe" />);
   expect(screen.getByRole('progressbar', { name: 'Loading the globe' })).toBeTruthy();
 });
+
+it('keeps the browser tab named after the page, even as the name arrives late', () => {
+  const { rerender, unmount } = render(<PageHeader title="Loading…" back />);
+  rerender(<PageHeader title="Crew-13" back />);
+  expect(document.title).toBe('Crew-13 · SpaceWatch');
+  unmount();
+  expect(document.title).toBe('SpaceWatch — upcoming rocket launches');
+});

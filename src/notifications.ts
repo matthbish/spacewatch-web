@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
-import { type Favorite, type Launch, formatClock, hasClockTime, isFinal, isTracked, launchMatchesEntity } from './domain';
+import { type Favorite, type Launch, formatClock, hasClockTime, hasPassed, isFinal, isTracked, launchMatchesEntity } from './domain';
 import { type Place, type Sighting, compass, sightingFor } from './jellyfish';
+import { paths } from './router';
 import { type Settings, type State, getState, subscribe } from './store';
 
 export type NotificationPermissionState = 'unsupported' | 'default' | 'granted' | 'denied';
@@ -82,22 +83,40 @@ export function usePermission(): NotificationPermissionState {
   return permission;
 }
 
-export async function showNotification(title: string, launch: Launch, sighting: Sighting | null = null) {
+const WORKER_WAIT_MS = 10_000;
+
+async function notify(title: string, body: string, tag: string, path: string) {
   if (getPermission() !== 'granted') return;
-  const url = `${import.meta.env.BASE_URL}#/launch/${encodeURIComponent(launch.id)}`;
+  const url = `${import.meta.env.BASE_URL}${path}`;
   const options: NotificationOptions = {
-    body: [sighting && lookText(sighting), launch.missionName, launch.rocketName].filter(Boolean).join(' · '),
+    body,
     icon: `${import.meta.env.BASE_URL}icons/icon-192.png`,
     badge: `${import.meta.env.BASE_URL}icons/favicon-64.png`,
-    tag: `${launch.id}:${title}`,
+    tag,
     data: { url },
   };
-  // Mobile Chrome only allows notifications via a service worker registration.
-  const registration = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
-  if (registration) return registration.showNotification(title, options);
-  const n = new Notification(title, options);
-  n.onclick = () => { window.focus(); location.href = url; };
+  try {
+    // Mobile Chrome only allows notifications via a service worker registration, and on a first
+    // visit the worker can't show any until it finishes installing.
+    let registration = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
+    if (registration && !registration.active) {
+      registration = await Promise.race([navigator.serviceWorker.ready, new Promise<undefined>((r) => setTimeout(r, WORKER_WAIT_MS))]);
+    }
+    if (registration) {
+      await registration.showNotification(title, options);
+      return;
+    }
+    const n = new Notification(title, options);
+    n.onclick = () => { window.focus(); location.href = url; };
+  } catch {
+    // Permission withdrawn meanwhile, or a browser that only allows the worker's kind.
+  }
 }
+
+export const showNotification = (title: string, launch: Launch, sighting: Sighting | null = null) => notify(
+  title, [sighting && lookText(sighting), launch.missionName, launch.rocketName].filter(Boolean).join(' · '),
+  `${launch.id}:${title}`, paths.launch(launch.id),
+);
 
 export interface DueReminder { key: string; launch: Launch; title: string; sighting: Sighting | null }
 
@@ -121,15 +140,24 @@ export function dueReminders(
 }
 
 /** Pure: new launches that match a favorited rocket/provider/site/region. */
-export function newLaunchMatches(newLaunches: Launch[], favorites: Favorite[], settings: Settings): Launch[] {
+export function newLaunchMatches(newLaunches: Launch[], favorites: Favorite[], settings: Settings, now = Date.now()): Launch[] {
   if (!settings.notificationsEnabled || !settings.notifyNewFavoriteMatches) return [];
   const entities = favorites.filter((f) => f.type !== 'LAUNCH');
-  return newLaunches.filter((l) => entities.some((f) => launchMatchesEntity(l, f.type, f.refId)));
+  return newLaunches.filter((l) => !hasPassed(l, now) && entities.some((f) => launchMatchesEntity(l, f.type, f.refId)));
 }
+
+/** After a week or two away there can be a dozen; past this they arrive as one. */
+const MAX_SEPARATE = 2;
 
 export function notifyNewLaunches(newLaunches: Launch[]) {
   const { favorites, settings } = getState();
-  newLaunchMatches(newLaunches, favorites, settings).forEach((l) => void showNotification('New launch added', l));
+  const matches = newLaunchMatches(newLaunches, favorites, settings);
+  if (matches.length <= MAX_SEPARATE) {
+    matches.forEach((l) => void showNotification('New launch added', l));
+    return;
+  }
+  const more = matches.length - MAX_SEPARATE;
+  void notify(`${matches.length} new launches added`, `${matches.slice(0, MAX_SEPARATE).map((l) => l.missionName).join(', ')}, and ${more} more`, 'new-launches', paths.home);
 }
 
 function readSent(): Map<string, number> {

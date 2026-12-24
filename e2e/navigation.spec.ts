@@ -191,3 +191,27 @@ test.describe('launch photo', () => {
     await expect(page.getByTestId('launch-card').locator('img')).toHaveCount(0);
   });
 });
+
+test('Back leads home, not out of the app, after the browser’s own Back', async ({ page }) => {
+  await page.goto('about:blank');
+  await page.goto('./#/launch/f9-1');
+  await page.getByRole('link', { name: 'SpaceX' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('SpaceX');
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Starlink Group 10-1');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page).toHaveURL(/#\/$/);
+  await expect(page.getByTestId('launch-card')).toHaveCount(3);
+});
+
+test('Back still returns to the page before after a reload', async ({ page }) => {
+  await page.goto('./#/favorites');
+  await navLink(page, 'Launches').click();
+  await page.getByTestId('launch-card').nth(1).getByRole('link').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Starlink Group 10-1');
+  await page.reload();
+  const entries = await page.evaluate(() => history.length);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByTestId('launch-card')).toHaveCount(3);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+});

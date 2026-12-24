@@ -52,3 +52,31 @@ test('never caches launch API responses in the service worker', async ({ page })
   expect(cachedUrls.length).toBeGreaterThan(0);
   expect(cachedUrls.filter((u) => u.includes('thespacedevs'))).toEqual([]);
 });
+
+test('nothing opened while online can replace the page kept for offline', async ({ page, context }) => {
+  await mockApi(page);
+  await page.goto('./');
+  await page.evaluate(async () => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.goto('./manifest.webmanifest');
+  await context.setOffline(true);
+  await page.goto('./');
+  await expect(page.getByRole('heading', { level: 1, name: 'SpaceWatch' })).toBeVisible();
+  await context.setOffline(false);
+});
+
+test('the page kept for offline only asks for scripts and styles kept with it', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('./');
+  const missing = await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    const [key] = (await caches.keys()).filter((k) => k.startsWith('spacewatch-shell-'));
+    const cache = await caches.open(key);
+    const html = await (await cache.match('./', { ignoreVary: true }))!.text();
+    const wanted = [...html.matchAll(/(?:src|href)="([^"]*assets\/[^"]+)"/g)].map((m) => m[1]);
+    const kept = await Promise.all(wanted.map((url) => cache.match(url, { ignoreVary: true })));
+    return { asked: wanted.length, missing: wanted.filter((_, i) => !kept[i]) };
+  });
+  expect(missing.asked).toBeGreaterThan(1);
+  expect(missing.missing).toEqual([]);
+});

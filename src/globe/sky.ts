@@ -1,25 +1,31 @@
 import { type Place, sunVector } from '../jellyfish';
 import table from './declination.json';
 import { RAD, type Vec3, clamp, cross, dot, fromLatLon, length, normalize, scale, wrapDegrees } from './math';
-import { earthAngle } from './orbits';
+import { EARTH_KM, earthAngle } from './orbits';
 
 /**
  * Where things are in the sky over one place, and where that lands on a phone held up to it.
  * Directions here are [east, north, up].
  */
-export interface Horizon { ground: Vec3; east: Vec3; north: Vec3 }
+export interface Horizon { /** Straight up. */ ground: Vec3; east: Vec3; north: Vec3; /** Where you're standing. */ feet: Vec3 }
+
+const EQUATOR = 6378.137 / EARTH_KM;
+const SQUASH = 0.00669438;
 
 export function horizonAt(place: Place): Horizon {
   const ground = fromLatLon(place.lat, place.lon);
   const east = normalize(cross([0, 0, 1], ground));
-  return { ground, east, north: cross(ground, east) };
+  // The Earth's bulge puts you up to 21 km from where a perfect sphere would, which is degrees for something passing overhead.
+  const curve = EQUATOR / Math.sqrt(1 - SQUASH * ground[2] ** 2);
+  const feet: Vec3 = [curve * ground[0], curve * ground[1], curve * (1 - SQUASH) * ground[2]];
+  return { ground, east, north: cross(ground, east), feet };
 }
 
 const onAxes = (v: Vec3, h: Horizon): Vec3 => [dot(v, h.east), dot(v, h.north), dot(v, h.ground)];
 
 /** Direction and distance (in Earth radii) to something at a ground-fixed position. */
 export function sightTo(at: Vec3, h: Horizon): { direction: Vec3; distance: number } {
-  const line: Vec3 = [at[0] - h.ground[0], at[1] - h.ground[1], at[2] - h.ground[2]];
+  const line: Vec3 = [at[0] - h.feet[0], at[1] - h.feet[1], at[2] - h.feet[2]];
   const distance = length(line);
   return { direction: scale(onAxes(line, h), 1 / distance), distance };
 }

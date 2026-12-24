@@ -3,6 +3,7 @@ import {
   computeDataStatus, deriveRegion, formatCountdown, formatLastUpdated, formatNet, hasClockTime, hasPassed, isSoon, isTracked,
   launchMatchesEntity, mapLaunchDto, mapLaunchesResponse, mergeLaunches, recentlyLaunched, statusFromAbbrev,
   timelineLaunches, upcomingOnly,
+  awaitingResult, isFinal, timeReached, zeroLabel,
 } from './domain';
 import { HOUR, launch, launchDto } from './test-fixtures';
 
@@ -119,6 +120,39 @@ describe('list shaping', () => {
   });
 });
 
+describe('a launch whose result never arrived', () => {
+  const now = Date.now();
+  it('stops claiming a status once the API no longer lists it', () => {
+    const cached = [launch({ id: 'go', net: now - 30 * HOUR }), launch({ id: 'done', net: now - 30 * HOUR, status: 'SUCCESS' }), launch({ id: 'held', net: now - 30 * HOUR, status: 'HOLD' })];
+    expect(mergeLaunches(cached, [], now).map((l) => l.status)).toEqual(['UNKNOWN', 'SUCCESS', 'HOLD']);
+  });
+  it('is only waited for while the API could still post one', () => {
+    expect(awaitingResult(launch({ net: now - HOUR }), now)).toBe(true);
+    expect(awaitingResult(launch({ net: now - HOUR, status: 'DEPLOYED' }), now)).toBe(true);
+    expect(awaitingResult(launch({ net: now - 25 * HOUR }), now)).toBe(false);
+    expect(awaitingResult(launch({ net: now - HOUR, status: 'SUCCESS' }), now)).toBe(false);
+    expect(awaitingResult(launch({ net: now + HOUR }), now)).toBe(false);
+    expect(awaitingResult(launch({ net: now - 36 * HOUR, netPrecision: 'DAY' }), now)).toBe(true);
+  });
+});
+
+describe('a held countdown', () => {
+  const now = Date.now();
+  const held = (windowEnd: number | null) => launch({ net: now - HOUR, windowEnd, status: 'HOLD' });
+  it('stays upcoming until its window closes, for a day at most', () => {
+    expect(upcomingOnly([held(now + HOUR)], now)).toHaveLength(1);
+    expect(hasPassed(held(now - 1), now)).toBe(true);
+    expect(hasPassed(held(null), now)).toBe(true);
+    expect(hasPassed(held(now + 200 * HOUR), now + 24 * HOUR)).toBe(true);
+    expect(hasPassed(launch({ net: now - HOUR, windowEnd: now + HOUR }), now)).toBe(true);
+  });
+  it('is still checked on, and never called launched', () => {
+    expect(awaitingResult(held(now + HOUR), now)).toBe(true);
+    expect(timeReached(held(now + HOUR), now)).toBe(true);
+    expect([zeroLabel('HOLD'), zeroLabel('TBC'), zeroLabel('GO'), zeroLabel('IN_FLIGHT')]).toEqual(['Awaiting update', 'Awaiting update', 'Launched', 'Launched']);
+  });
+});
+
 describe('computeDataStatus', () => {
   it('prioritizes refresh failure, then offline, then stale', () => {
     expect(computeDataStatus(true, true, true)).toBe('REFRESH_FAILED');
@@ -183,6 +217,10 @@ describe('API mapping', () => {
       weatherGoPercent: 80, weatherConcerns: 'Cumulus Cloud Rule', webcastLive: true, webcastUrl: 'https://example.com/mission',
       boosterLanding: 'Of Course I Still Love You (drone ship)', latestUpdate: { text: 'Newer', at: Date.parse('2026-12-20T00:00:00Z') },
     });
+  });
+  it('knows a deployed payload is not yet a final result', () => {
+    expect(mapLaunchDto(launchDto({ status: { abbrev: 'Deployed' } }))!.status).toBe('DEPLOYED');
+    expect(isFinal('DEPLOYED')).toBe(false);
   });
   it('leaves an unknown orbit out', () => {
     expect(mapLaunchDto(launchDto({ mission: { name: 'M', orbit: { name: 'Unknown', abbrev: 'N/A' } } }))!.orbitName).toBeNull();

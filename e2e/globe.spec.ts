@@ -484,3 +484,16 @@ test('fits small phones: every control on screen and big enough to tap', async (
   }
   expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('a panel left open past a pass looks up the next one', async ({ page }) => {
+  await open(page, { now: Date.parse('2026-12-29T10:55:00Z') });
+  await drawn(page, 12);
+  await button(page, 'Search').click();
+  await page.getByLabel('Satellite name').fill('international');
+  await page.getByRole('list', { name: 'Results' }).getByRole('button').first().click();
+  const pass = page.getByTestId('next-pass');
+  await expect(pass).toContainText('Today at 11:06 AM.');
+  await page.clock.setSystemTime(Date.parse('2026-12-29T14:30:00Z'));
+  await expect(pass).not.toContainText('Today at 11:06 AM.');
+  await expect(pass).toContainText(/ at \d+:\d\d [AP]M\. Look|Not from Winterville/);
+});

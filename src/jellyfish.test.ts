@@ -161,6 +161,8 @@ describe('candidate list', () => {
     expect(explainNoCandidates([midday, date], ORLANDO, now)).toBe(
       "Nothing to see from Orlando, FL in the next 2 launches. 1 flies in daylight and 1 doesn't have a set time yet.");
     expect(explainNoCandidates([], ORLANDO, now)).toMatch(/no upcoming launches/);
+    const held = { ...twilight, status: 'HOLD' as const, windowEnd: twilight.net + 4 * 3_600_000 };
+    expect(explainNoCandidates([held], ORLANDO, held.net + 3_600_000)).toMatch(/no upcoming launches/);
   });
 
   it('formats distance in the local unit', () => {

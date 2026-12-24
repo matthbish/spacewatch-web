@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { API_URL, CACHE_TTL_HOURS, NEAR_LAUNCH_TTL_HOURS, RETRY_AFTER_FAILURE_MINUTES } from './config';
 import {
   type Favorite, type FavoriteType, type Launch, type RefreshResult,
-  favoriteKey, hasPassed, isFinal, isSoon, mapLaunchesResponse, mergeLaunches,
+  awaitingResult, favoriteKey, isSoon, mapLaunchesResponse, mergeLaunches,
 } from './domain';
 import type { Place } from './jellyfish';
 
@@ -170,6 +170,13 @@ const FETCH_TIMEOUT_MS = 15_000;
 
 export const isCacheStale = (s: State, now: number) => s.lastRefresh !== null && now - s.lastRefresh > TTL_MS;
 
+/** How the very first load is going, while there's nothing saved to show; null once there is, or when there's truly nothing. */
+export function firstLoad(s: State): 'loading' | 'failed' | null {
+  if (s.launches.length > 0) return null;
+  if (s.refreshing || s.lastResult === null) return 'loading';
+  return s.lastResult.kind === 'success' ? null : 'failed';
+}
+
 type NewLaunchHandler = (newLaunches: Launch[]) => void;
 let onNewLaunches: NewLaunchHandler = () => {};
 export const setNewLaunchHandler = (handler: NewLaunchHandler) => { onNewLaunches = handler; };
@@ -192,7 +199,7 @@ async function doRefresh(force: boolean): Promise<RefreshResult> {
   const age = state.lastRefresh === null ? Infinity : now - state.lastRefresh;
   const retryMs = RETRY_AFTER_FAILURE_MINUTES * 60_000;
   // Results can take a while to be posted; without a floor every glance at the app would ask again.
-  const hasUnresolvedPastLaunch = age > retryMs && state.launches.some((l) => hasPassed(l, now) && !isFinal(l.status));
+  const hasUnresolvedPastLaunch = age > retryMs && state.launches.some((l) => awaitingResult(l, now));
   const ttl = state.launches.some((l) => isSoon(l, now)) ? NEAR_LAUNCH_TTL_HOURS * 3_600_000 : TTL_MS;
   const needed = force || hasUnresolvedPastLaunch || age > ttl;
   const last = state.lastResult;

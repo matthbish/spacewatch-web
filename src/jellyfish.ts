@@ -1,4 +1,4 @@
-import { type Launch, byNet, hasClockTime, hasPassed, isFinal } from './domain';
+import { type Launch, byNet, hasClockTime, hasPassed, isFinal, timeReached } from './domain';
 
 /**
  * Predicts "space jellyfish": a rocket's plume climbing into sunlight while the viewer on the
@@ -334,7 +334,7 @@ export function whyNot(v: Extract<Verdict, { visible: false }>): string {
 
 /** One plain explanation for an empty list, built from why each upcoming launch was ruled out. */
 export function explainNoCandidates(launches: Launch[], place: Place, now: number): string {
-  const upcoming = launches.filter((l) => !hasPassed(l, now)).sort(byNet);
+  const upcoming = launches.filter((l) => !hasPassed(l, now) && !timeReached(l, now)).sort(byNet);
   if (!upcoming.length) return 'There are no upcoming launches to check right now.';
   const out = upcoming.map((l) => jellyfishVerdict(l, place)).filter((v) => !v.visible);
   const count = (reason: NoReason) => out.filter((v) => v.reason === reason).length;

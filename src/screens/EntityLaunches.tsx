@@ -1,11 +1,12 @@
 import { FavoriteButton } from '../components/FavoriteButton';
+import { FirstLoad } from '../components/FirstLoad';
 import { LaunchCard } from '../components/LaunchCard';
 import { MessageState } from '../components/MessageState';
 import { PageHeader } from '../components/PageHeader';
 import { type FavoriteType, byNet, launchMatchesEntity } from '../domain';
 import { sightingFor } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
-import { isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
+import { firstLoad, isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
 
 /** Every cached launch for one rocket / provider / launch site / region. */
 export function EntityLaunchesScreen({ type, id, label }: { type: FavoriteType; id: string; label: string }) {
@@ -13,6 +14,7 @@ export function EntityLaunchesScreen({ type, id, label }: { type: FavoriteType; 
   const now = useNow();
   const launches = s.launches.filter((l) => launchMatchesEntity(l, type, id)).sort(byNet);
   const fav = isFavorite(s, type, id);
+  const waiting = firstLoad(s);
 
   return (
     <>
@@ -29,7 +31,7 @@ export function EntityLaunchesScreen({ type, id, label }: { type: FavoriteType; 
           }}
         />
       </PageHeader>
-      {launches.length === 0 ? (
+      {waiting ? <FirstLoad state={waiting} /> : launches.length === 0 ? (
         <MessageState icon="rocketLaunch" title="No upcoming launches" body="We couldn't find any scheduled launches for this right now." />
       ) : (
         <section class="launch-grid" aria-label={`Launches for ${label}`}>

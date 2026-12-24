@@ -208,7 +208,8 @@ protected and only the maintainer merges.
 SpaceWatch stores everything on your device, in your browser. It collects no personal
 information, has no analytics or tracking, and needs no account. The only network requests are
 for public launch-schedule data and launch photos from The Space Devs, public satellite orbits (from GitHub) when
-you open the globe, and a place lookup with
+you open the globe, a check that a launch's webcast link works when you open that launch (sent to
+the site hosting it, such as YouTube), and a place lookup with
 Open-Meteo (or OpenStreetMap, for street addresses) when you submit the location form. Your saved location is rounded to about 1 km and
 stays on your device.
 

@@ -1,4 +1,4 @@
-import { type Launch, formatClock, formatNet, hasClockTime, hasPassed, isFinal, isSoon } from '../domain';
+import { type Launch, formatClock, formatNet, hasClockTime, hasPassed, isFinal, isSoon, zeroLabel } from '../domain';
 import { Icon } from '../icons';
 import { type Sighting, compass } from '../jellyfish';
 import { paths } from '../router';
@@ -44,7 +44,7 @@ export function LaunchCard({ launch, isFavorite, onToggleFavorite, now = Date.no
           </div>
           <div class="launch-card__time">
             <StatusLabel status={launch.status} />
-            {(passed || hasClockTime(launch)) && <CountdownText net={launch.net} passed={passed} class="countdown--compact" />}
+            {(passed || hasClockTime(launch)) && <CountdownText net={launch.net} passed={passed} passedLabel={zeroLabel(launch.status)} class="countdown--compact" />}
             <time class={passed || hasClockTime(launch) ? undefined : 'date-only'} dateTime={new Date(launch.net).toISOString()}>{formatNet(launch, true)}</time>
           </div>
         </div>

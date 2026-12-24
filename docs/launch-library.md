@@ -9,7 +9,7 @@ December 2026. Anonymous use is limited to 15 requests an hour.
 | --- | --- |
 | `net`, `net_precision` | Date, countdown, reminders. Precision codes run `SEC`, `MIN`, `HR`, `AM`, `PM`, `DAY`, `WK`, `M`, `Q1`–`Q4`, `H1`, `H2`, `Y`, `FY`, `DEC`. Only the first three have a real clock time; the rest are stamped with a placeholder. |
 | `window_start`, `window_end` | Launch window |
-| `status` | Status label |
+| `status` | Status label. Codes: `Go`, `TBC`, `TBD`, `Hold`, `In Flight`, `Deployed`, `Success`, `Partial Failure`, `Failure`; only the last three are final. |
 | `pad.latitude`, `pad.longitude` | Jellyfish prediction |
 | `mission.orbit` | Orbit, and likely flight directions |
 | `probability`, `weather_concerns` | Launch weather; often null |

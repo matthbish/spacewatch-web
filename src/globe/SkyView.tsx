@@ -139,7 +139,10 @@ function Overlay({ core, place, find, onMissing }: { core: CoreData; place: Plac
   const focus = awaited ? null : pickedUp ?? up.find((u) => u.state === 'visible') ?? null;
   const [coming, setComing] = useState<VisiblePass | null | undefined>(undefined);
   const inSight = pickedUp?.state === 'visible';
-  useEffect(() => { setComing(picked >= 0 && !inSight ? nextVisiblePass(recs[picked], place, Date.now()) : undefined); }, [picked, inSight, recs]);
+  // A phone put away through a pass comes back to one that's over; so does anyone who stays out past the next one.
+  const missed = !!coming && coming.end <= Date.now();
+  const nextOver = !!next && next.pass.end <= Date.now();
+  useEffect(() => { setComing(picked >= 0 && !inSight ? nextVisiblePass(recs[picked], place, Date.now()) : undefined); }, [picked, inSight, recs, missed]);
   const focusNow = useRef(focus);
   focusNow.current = focus;
   const awaitedNow = useRef<{ index: number; from: number } | null>(null);
@@ -209,9 +212,10 @@ function Overlay({ core, place, find, onMissing }: { core: CoreData; place: Plac
         const first = pair(day, list).find((s) => s.pass.start > now && isEasy(s));
         if (first) { setNext(first); return; }
       }
+      setNext(null);
     }, 600);
     return () => clearTimeout(t);
-  }, [recs]);
+  }, [recs, nextOver]);
 
   useEffect(() => {
     let frame = 0;

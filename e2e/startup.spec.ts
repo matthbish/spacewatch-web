@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mockApi, stubNotifications } from './helpers';
+import { HOUR, dto, mockApi, schedule, stubNotifications } from './helpers';
 
 test('opens straight onto upcoming launches, soonest first', async ({ page }) => {
   await mockApi(page);
@@ -58,4 +58,43 @@ test('has SEO and social metadata', async ({ page }) => {
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /og-image\.png$/);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://matthbish.github.io/spacewatch-web/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});
+
+test('a shared launch link names the tab once the launch arrives', async ({ page }) => {
+  await mockApi(page, { delayMs: 800 });
+  await page.goto('./#/launch/f9-1');
+  await expect(page).toHaveTitle('Loading… · SpaceWatch');
+  await expect(page).toHaveTitle('Starlink Group 10-1 · SpaceWatch');
+});
+
+for (const [link, found] of [['#/launch/f9-1', 'Starlink Group 10-1'], ['#/entity/PROVIDER/121/SpaceX', 'SpaceX']]) {
+  test(`${link}: a first load never claims there is nothing before it knows`, async ({ page }) => {
+    let answer!: (ok: boolean) => void;
+    let answered = new Promise<boolean>((r) => { answer = r; });
+    await page.route('https://ll.thespacedevs.com/**', async (route) => ((await answered)
+      ? route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: schedule() }) })
+      : route.fulfill({ status: 500, body: '' })));
+    await page.goto(`./${link}`);
+    await expect(page.getByTestId('skeleton-item').first()).toBeVisible();
+    await expect(page.getByTestId('message-state')).toHaveCount(0);
+    answer(false);
+    await expect(page.getByRole('heading', { name: "Couldn't load launches" })).toBeVisible();
+    answered = Promise.resolve(true);
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(found);
+    await expect(page.getByTestId('message-state')).toHaveCount(0);
+  });
+}
+
+test('a held launch stays on the list and is never called launched', async ({ page }) => {
+  const held = { ...dto({ id: 'held', mission: 'Patience', rocketId: 1, rocket: 'Vega C', providerId: 2, provider: 'Arianespace', location: 'Kourou, French Guiana', country: 'GUF', netOffsetMs: -0.5 * HOUR, status: 'Hold' }),
+    window_end: new Date(Date.now() + 2 * HOUR).toISOString() };
+  await mockApi(page, { body: { results: [held] } });
+  await page.goto('./');
+  const card = page.getByTestId('launch-card');
+  await expect(card.getByTestId('countdown')).toHaveText('Awaiting update');
+  await expect(card).not.toHaveClass(/is-past/);
+  await card.getByRole('link').click();
+  await expect(page.getByTestId('countdown')).toHaveText('Awaiting update');
+  await expect(page.getByRole('button', { name: 'Add to calendar' })).toHaveCount(0);
 });

@@ -4,20 +4,20 @@ import { canAddToCalendar, downloadCalendar, launchCalendar } from '../calendar'
 import { AskAi } from '../components/AskAi';
 import { CountdownText } from '../components/CountdownText';
 import { FavoriteButton } from '../components/FavoriteButton';
+import { FirstLoad } from '../components/FirstLoad';
 import { JellyfishInfo } from '../components/JellyfishInfo';
 import { JellyfishMap } from '../components/JellyfishMap';
 import { JellyfishOutlook } from '../components/JellyfishOutlook';
 import { LaunchImage } from '../components/LaunchImage';
-import { LaunchListSkeleton } from '../components/LaunchListSkeleton';
 import { MessageState } from '../components/MessageState';
 import { PageHeader } from '../components/PageHeader';
 import { StatusLabel } from '../components/StatusLabel';
-import { type Launch, deriveRegion, formatClock, formatLastUpdated, formatNet, hasClockTime, hasPassed } from '../domain';
+import { type Launch, deriveRegion, formatClock, formatLastUpdated, formatLaunchDateTimeCompact, formatNet, hasClockTime, hasPassed, timeReached, zeroLabel } from '../domain';
 import { Icon } from '../icons';
 import { type Place, activeSighting, jellyfishVerdict, whyNot } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
 import { paths } from '../router';
-import { isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
+import { firstLoad, isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
 
 /**
  * Launch Library webcast links are often dead. A no-cors HEAD can't read the status, but it does
@@ -30,7 +30,7 @@ function useReachable(url: string | null): boolean {
     if (!url || !/^https?:\/\//.test(url)) return;
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 4_000);
-    fetch(url, { method: 'HEAD', mode: 'no-cors', signal: ctrl.signal })
+    fetch(url, { method: 'HEAD', mode: 'no-cors', referrerPolicy: 'no-referrer', signal: ctrl.signal })
       .then(() => setOk(true), () => setOk(false))
       .finally(() => clearTimeout(t));
     return () => { ctrl.abort(); clearTimeout(t); };
@@ -50,8 +50,12 @@ function DetailRow({ label, value, href, info }: { label: string; value: string 
 
 function launchWindow({ windowStart: start, windowEnd: end, ...launch }: Launch): string | null {
   if (!start || !end || end - start < 60_000 || !hasClockTime(launch as Launch)) return null;
-  const nextDay = new Date(start).toDateString() !== new Date(end).toDateString();
-  return `${formatClock(start)} – ${formatClock(end)}${nextDay ? ' the next day' : ''}`;
+  const nextDay = new Date(start);
+  nextDay.setDate(nextDay.getDate() + 1);
+  const lastDay = new Date(end).toDateString();
+  const ends = lastDay === new Date(start).toDateString() ? formatClock(end)
+    : lastDay === nextDay.toDateString() ? `${formatClock(end)} the next day` : formatLaunchDateTimeCompact(end);
+  return `${formatClock(start)} – ${ends}`;
 }
 
 function weather({ weatherGoPercent: go, weatherConcerns: concerns }: Launch): string | null {
@@ -73,11 +77,11 @@ export function DetailScreen({ id }: { id: string }) {
   const webcastOk = useReachable(launch?.webcastUrl ?? null);
 
   if (!launch) {
-    const loading = s.launches.length === 0 && (s.refreshing || s.lastResult === null);
+    const waiting = firstLoad(s);
     return (
       <>
-        <PageHeader title={loading ? 'Loading…' : 'Launch not found'} back />
-        {loading ? <LaunchListSkeleton /> : (
+        <PageHeader title={waiting === 'loading' ? 'Loading…' : waiting ? 'Launch' : 'Launch not found'} back />
+        {waiting ? <FirstLoad state={waiting} /> : (
           <MessageState icon="explore" title="Launch not found" body="This launch is no longer in the schedule. It may have been removed, or launched a while ago.">
             <a class="button" href={paths.home}>See upcoming launches</a>
           </MessageState>
@@ -115,7 +119,7 @@ export function DetailScreen({ id }: { id: string }) {
         />
         <div class="detail__countdown">
           {passed || hasClockTime(launch)
-            ? <CountdownText net={launch.net} passed={passed} class="countdown--large" />
+            ? <CountdownText net={launch.net} passed={passed} passedLabel={zeroLabel(launch.status)} class="countdown--large" />
             : <span class="countdown countdown--large">{formatNet(launch)}</span>}
           <StatusLabel status={launch.status} />
         </div>
@@ -124,7 +128,7 @@ export function DetailScreen({ id }: { id: string }) {
             ? <time dateTime={new Date(launch.net).toISOString()}>{formatNet(launch)}</time>
             : 'No exact time yet'}
         </p>
-        {!passed && canAddToCalendar(launch) && (
+        {!passed && !timeReached(launch, now) && canAddToCalendar(launch) && (
           <button type="button" class="text-button detail__calendar" onClick={() => downloadCalendar(
             launchCalendar(launch, sighting, s.place, `${location.origin}${import.meta.env.BASE_URL}${paths.launch(launch.id)}`), 'launch.ics',
           )}>

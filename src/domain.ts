@@ -7,7 +7,7 @@ const HOUR = 3_600_000;
  * change is absorbed in one mapping function instead of breaking every consumer.
  */
 export type LaunchStatus =
-  | 'GO' | 'TBD' | 'TBC' | 'HOLD' | 'IN_FLIGHT' | 'SUCCESS' | 'FAILURE' | 'PARTIAL_FAILURE' | 'UNKNOWN';
+  | 'GO' | 'TBD' | 'TBC' | 'HOLD' | 'IN_FLIGHT' | 'DEPLOYED' | 'SUCCESS' | 'FAILURE' | 'PARTIAL_FAILURE' | 'UNKNOWN';
 
 const STATUS_BY_ABBREV: Record<string, LaunchStatus> = {
   go: 'GO',
@@ -15,6 +15,7 @@ const STATUS_BY_ABBREV: Record<string, LaunchStatus> = {
   tbc: 'TBC',
   hold: 'HOLD',
   'in flight': 'IN_FLIGHT',
+  deployed: 'DEPLOYED',
   success: 'SUCCESS',
   failure: 'FAILURE',
   'partial failure': 'PARTIAL_FAILURE',
@@ -25,6 +26,11 @@ export function statusFromAbbrev(abbrev: string | null | undefined): LaunchStatu
 }
 
 export const isFinal = (s: LaunchStatus) => s === 'SUCCESS' || s === 'FAILURE' || s === 'PARTIAL_FAILURE';
+
+const NOT_YET_FLOWN = new Set<LaunchStatus>(['HOLD', 'TBD', 'TBC']);
+
+/** What replaces the countdown at zero. A held or unconfirmed launch may well still be on the pad. */
+export const zeroLabel = (s: LaunchStatus) => (NOT_YET_FLOWN.has(s) ? 'Awaiting update' : 'Launched');
 
 /** Fields the API didn't provide are null so the UI can hide them instead of showing "N/A". */
 export interface Launch {
@@ -117,7 +123,10 @@ export const hasClockTime = (launch: Launch) => !launch.netPrecision || CLOCK_PR
  * whole period is over, plus half a day for launch sites west of UTC.
  */
 function netDeadline(launch: Launch): number {
-  if (hasClockTime(launch)) return launch.net;
+  if (hasClockTime(launch)) {
+    // A paused countdown can still resume within the window; capped because some windows run for days.
+    return launch.status === 'HOLD' ? Math.max(launch.net, Math.min(launch.windowEnd ?? 0, launch.net + 24 * HOUR)) : launch.net;
+  }
   const date = new Date(launch.net);
   const [year, month] = [date.getUTCFullYear(), date.getUTCMonth()];
   const p = launch.netPrecision ?? '';
@@ -131,6 +140,14 @@ function netDeadline(launch: Launch): number {
 }
 
 export const hasPassed = (launch: Launch, now: number) => isFinal(launch.status) || netDeadline(launch) <= now;
+/** The scheduled moment has come, whether or not the launch went. */
+export const timeReached = (launch: Launch, now: number) => hasClockTime(launch) && launch.net <= now;
+
+/** Past its time with no result yet, and recent enough that the API, which lists a launch for a day afterwards, may still post one. */
+export function awaitingResult(launch: Launch, now: number): boolean {
+  const due = hasClockTime(launch) ? launch.net : netDeadline(launch);
+  return !isFinal(launch.status) && due <= now && now - due < 24 * HOUR;
+}
 export const isSoon = (launch: Launch, now: number) => !hasPassed(launch, now) && hasClockTime(launch) && launch.net - now <= 24 * HOUR;
 
 // Only the countries that actually host orbital launch sites today; an unlisted code still
@@ -203,7 +220,9 @@ export const timelineLaunches = (upcoming: Launch[], recent: Launch[], showRecen
 export function mergeLaunches(cached: Launch[], fetched: Launch[], now: number): Launch[] {
   const keep = new Set(fetched.map((l) => l.id));
   const cutoff = now - LAUNCH_HISTORY_RETENTION_HOURS * HOUR;
-  const survivors = cached.filter((l) => !keep.has(l.id) && hasPassed(l, now) && l.net >= cutoff);
+  const survivors = cached.filter((l) => !keep.has(l.id) && hasPassed(l, now) && l.net >= cutoff)
+    // The API won't mention these again, so "Go" would stand forever.
+    .map((l) => (isFinal(l.status) || NOT_YET_FLOWN.has(l.status) ? l : { ...l, status: 'UNKNOWN' as const }));
   return [...fetched, ...survivors].sort(byNet);
 }
 

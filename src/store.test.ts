@@ -166,6 +166,13 @@ describe('automatic refresh pacing', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('gives up on a result once the API has stopped listing the launch', async () => {
+    const fetch = mockFetch(() => ok({ results: [] }));
+    cached(Date.now() - 30 * HOUR, HOUR);
+    await refresh();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('does not ask again within minutes while a result is pending', async () => {
     const fetch = mockFetch(() => ok({ results: [] }));
     cached(Date.now() - HOUR, 60_000);

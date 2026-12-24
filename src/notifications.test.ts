@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Favorite } from './domain';
 import {
-  REMINDER_GRACE_MS, checkReminders, dueReminders, getPermission, newLaunchMatches, requestPermission,
-  requestPermissionForFavorite,
+  REMINDER_GRACE_MS, checkReminders, dueReminders, getPermission, newLaunchMatches, notifyNewLaunches, requestPermission,
+  requestPermissionForFavorite, showNotification as showLaunchNotification,
 } from './notifications';
 import { DEFAULT_SETTINGS, getState, reloadFromStorage, setState, updateSettings } from './store';
 import { HOUR, launch } from './test-fixtures';
@@ -105,6 +105,36 @@ describe('newLaunchMatches', () => {
   it('respects the new-launch setting and the master switch', () => {
     expect(newLaunchMatches([l], [fav('ROCKET', '164')], { ...DEFAULT_SETTINGS, notifyNewFavoriteMatches: false })).toEqual([]);
     expect(newLaunchMatches([l], [fav('ROCKET', '164')], { ...DEFAULT_SETTINGS, notificationsEnabled: false })).toEqual([]);
+  });
+});
+
+describe('notifyNewLaunches', () => {
+  const matches = (n: number) => Array.from({ length: n }, (_, i) => launch({ id: `n${i}`, missionName: `Mission ${i}` }));
+  beforeEach(() => {
+    FakeNotification.permission = 'granted';
+    setState({ favorites: [fav('PROVIDER', '121')] });
+  });
+  it('names each of a couple, but folds a pile into one', async () => {
+    notifyNewLaunches(matches(2));
+    await vi.waitFor(() => expect(FakeNotification.instances.map((n) => n.title)).toEqual(['New launch added', 'New launch added']));
+    FakeNotification.instances = [];
+    notifyNewLaunches(matches(9));
+    await vi.waitFor(() => expect(FakeNotification.instances).toHaveLength(1));
+    expect(FakeNotification.instances[0]).toMatchObject({ title: '9 new launches added', options: { body: 'Mission 0, Mission 1, and 7 more', data: { url: expect.stringMatching(/#\/$/) } } });
+  });
+  it('does not announce one that has already flown', () => {
+    expect(newLaunchMatches([launch({ net: Date.now() - HOUR })], [fav('PROVIDER', '121')], DEFAULT_SETTINGS)).toEqual([]);
+  });
+});
+
+describe('a worker still installing', () => {
+  it('is waited for, so the first visit’s reminder is not lost', async () => {
+    FakeNotification.permission = 'granted';
+    const showNotification = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => ({ active: null }), ready: Promise.resolve({ active: {}, showNotification }) } });
+    await showLaunchNotification('Launching in 1 hour', launch());
+    expect(showNotification).toHaveBeenCalledWith('Launching in 1 hour', expect.objectContaining({ tag: 'l1:Launching in 1 hour' }));
+    expect(FakeNotification.instances).toHaveLength(0);
   });
 });
 

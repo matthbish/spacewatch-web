@@ -80,7 +80,6 @@ export function App() {
     lastHash.current = location.hash;
     window.scrollTo(0, scrollPositions.current.get(location.hash) ?? 0);
     const heading = mainRef.current?.querySelector<HTMLElement>('h1');
-    document.title = route.name === 'home' || !heading?.textContent ? 'SpaceWatch — upcoming rocket launches' : `${heading.textContent} · SpaceWatch`;
     // Move focus to the new page's heading for screen-reader and keyboard users, but not on
     // first load, where it would just hijack the browser's own initial focus.
     if (!firstRender.current) heading?.focus({ preventScroll: true });

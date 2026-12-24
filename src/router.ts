@@ -64,11 +64,24 @@ export function useRoute(): Route {
   return useMemo(() => parseRoute(hash), [hash]);
 }
 
-let inAppNavigations = 0;
-if (typeof window !== 'undefined') window.addEventListener('hashchange', () => { inAppNavigations++; });
+// How far into the app each history entry is, kept on the entry itself so that Back, Forward, and
+// a reload all still know whether there's an earlier page of ours to return to.
+const savedDepth = () => (history.state as { depth?: number } | null)?.depth;
+let depth = 0;
+
+function trackDepth() {
+  const saved = savedDepth();
+  depth = saved ?? depth + 1;
+  if (saved === undefined) history.replaceState({ depth }, '');
+}
+if (typeof window !== 'undefined') {
+  depth = savedDepth() ?? 0;
+  history.replaceState({ depth }, '');
+  window.addEventListener('hashchange', trackDepth);
+}
 
 /** Back within the app when there's somewhere to go back to; home when opened via a deep link. */
 export function goBack() {
-  if (inAppNavigations > 0) history.back();
+  if (depth > 0) history.back();
   else location.hash = paths.home;
 }

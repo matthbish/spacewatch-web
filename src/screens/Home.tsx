@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { DataStatusBanner } from '../components/DataStatusBanner';
+import { FirstLoad } from '../components/FirstLoad';
 import { LaunchCard } from '../components/LaunchCard';
-import { LaunchListSkeleton } from '../components/LaunchListSkeleton';
 import { MessageState } from '../components/MessageState';
 import { PageHeader } from '../components/PageHeader';
 import {
@@ -10,7 +10,7 @@ import {
 import { Icon } from '../icons';
 import { sightingFor } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
-import { isCacheStale, isFavorite, refresh, refreshNow, setFavorite, useNow, useStore } from '../store';
+import { firstLoad, isCacheStale, isFavorite, refreshNow, setFavorite, useNow, useStore } from '../store';
 
 export function HomeScreen() {
   const s = useStore((x) => x);
@@ -21,9 +21,7 @@ export function HomeScreen() {
   const upcoming = upcomingOnly(s.launches, now);
   const recent = recentlyLaunched(s.launches, now);
   const shown = timelineLaunches(upcoming, recent, showRecent && recent.length > 0);
-  const noCache = s.launches.length === 0;
-  const loading = noCache && (s.refreshing || s.lastResult === null);
-  const hardError = noCache && !s.refreshing && (s.lastResult?.kind === 'failed' || s.lastResult?.kind === 'offline');
+  const waiting = firstLoad(s);
   const busy = s.refreshing || s.manualRefreshing;
   const status = computeDataStatus(s.online, isCacheStale(s, now), s.lastResult?.kind === 'failed');
 
@@ -55,12 +53,8 @@ export function HomeScreen() {
         </button>
       </PageHeader>
 
-      {loading ? <LaunchListSkeleton />
-        : hardError ? (
-          <MessageState icon="wifiOff" title="Couldn't load launches" body="Check your connection and try again.">
-            <button type="button" class="button" onClick={() => void refresh(true)}>Retry</button>
-          </MessageState>
-        ) : (
+      {waiting ? <FirstLoad state={waiting} />
+        : (
           <>
             <div class="list-header">
               <DataStatusBanner status={status} lastUpdated={s.lastRefresh} />

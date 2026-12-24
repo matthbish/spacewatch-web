@@ -217,6 +217,17 @@ test('waits for the one you asked for, and steers you to where it will appear', 
   await expect(page.getByText('Space station · Visible now')).toBeVisible();
 });
 
+test('moves on to the following pass when one goes by with the phone put away', async ({ page }) => {
+  await open(page, { now: Date.parse('2026-12-29T10:55:00Z'), path: '#/globe/sky/25544' });
+  await button(page, 'Start').click();
+  await point(page, 352, 15);
+  await expect(page.getByText('Today at 11:06 AM, look north.')).toBeVisible();
+  await page.clock.setSystemTime(Date.parse('2026-12-29T14:30:00Z'));
+  await expect(page.getByText('Today at 11:06 AM, look north.')).toHaveCount(0);
+  await expect(page.locator('.sky__card')).toContainText(/(Tomorrow|day, .*) at \d+:\d\d [AP]M, look|Can't be seen/);
+  await expect(page.locator('.sky__guide')).toHaveCount(0);
+});
+
 test('an unknown satellite falls back to whatever is up', async ({ page }) => {
   await open(page, { path: '#/globe/sky/1' });
   await button(page, 'Start').click();

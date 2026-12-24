@@ -106,3 +106,18 @@ test('desktop: the rail Install and Support pills are the same size', async ({ p
   expect(install!.height).toBeCloseTo(support!.height, 0);
   expect(install!.x).toBeCloseTo(support!.x, 0);
 });
+
+for (const size of [{ width: 915, height: 412 }, { width: 1280, height: 541 }]) {
+  test(`every rail and support link can be reached at ${size.width}×${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('./#/settings');
+    for (const link of await page.getByRole('navigation', { name: 'Primary' }).getByRole('link').all()) {
+      const box = (await link.boundingBox())!;
+      expect(box.y + box.height, await link.innerText()).toBeLessThanOrEqual(size.height);
+    }
+    const support = page.getByTestId('support-link').filter({ visible: true });
+    await expect(support).toHaveCount(1);
+    await support.click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Support SpaceWatch' })).toBeVisible();
+  });
+}

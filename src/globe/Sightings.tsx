@@ -14,7 +14,7 @@ export function Sightings({ seen, searching, now, placeName, all, onAll, onChoos
       <h3 class="globe-subhead">{dayName(day.at, now)}</h3>
       <ul class="globe-list">
         {day.seen.map((s) => (
-          <li key={`${s.target.name}-${s.pass.start}`}><button type="button" onClick={() => onChoose(s)}>
+          <li key={`${s.target.layer}-${s.target.index}-${s.pass.start}`}><button type="button" onClick={() => onChoose(s)}>
             <span class="sightings__time">{s.pass.start <= now ? 'Now' : formatClock(s.pass.start)}</span>
             <span class="globe-list__main">
               {s.target.name}

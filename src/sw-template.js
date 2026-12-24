@@ -5,7 +5,10 @@ const CACHE = `spacewatch-shell-${VERSION}`;
 const PRECACHE = JSON.parse('__PRECACHE__');
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  // Files without a hash in their name skip the browser's own cache: a page from just before the
+  // deploy would point at scripts this version doesn't have.
+  const files = PRECACHE.map((path) => (path.startsWith('assets/') ? path : new Request(path, { cache: 'reload' })));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(files)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -21,17 +24,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  // Pages: network first so a deploy shows up right away, cached shell when offline.
+  // Pages: network first so a deploy shows up right away, cached shell when offline. The fetched
+  // page isn't kept: right after a deploy it belongs with scripts only the next worker has.
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          if (response.ok) caches.open(CACHE).then((cache) => cache.put('./', copy));
-          return response;
-        })
-        .catch(() => caches.match('./', { ignoreVary: true }).then((r) => r || caches.match('index.html', { ignoreVary: true }))),
-    );
+    event.respondWith(fetch(request).catch(async () => (await caches.open(CACHE)).match('./', { ignoreVary: true })));
     return;
   }
 
