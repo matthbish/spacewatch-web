@@ -27,6 +27,20 @@ it('marks launches within 24 hours as soon, and past launches as past', () => {
   expect(screen.getByTestId('countdown').textContent).toBe('Launched');
 });
 
+it('says how old the date is instead of counting down, for a launch the app no longer follows', () => {
+  const note = { isListed: false, label: 'Not listed as of Dec 24', date: 'Was Dec 28', heading: '', detail: '' };
+  const card = (over = {}) => <LaunchCard launch={launch({ net: Date.now() + 2 * HOUR })} note={{ ...note, ...over }} isFavorite onToggleFavorite={() => {}} />;
+  const { rerender } = render(card());
+  expect(screen.getByText('Not listed as of Dec 24')).toBeTruthy();
+  expect(screen.getByText('Was Dec 28')).toBeTruthy();
+  expect(screen.queryByTestId('countdown')).toBeNull();
+  expect(screen.queryByText('Go')).toBeNull();
+  expect(screen.getByTestId('launch-card').className).toBe('launch-card');
+  rerender(card({ isListed: true, date: null }));
+  expect(screen.getByText('Go')).toBeTruthy();
+  expect(document.querySelector('time')).toBeNull();
+});
+
 it('toggles favorite from the card', () => {
   const onToggle = vi.fn();
   render(<LaunchCard launch={launch()} isFavorite={false} onToggleFavorite={onToggle} />);

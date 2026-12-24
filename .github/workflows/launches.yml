@@ -1,6 +1,6 @@
 name: Launch data
 
-# Keeps the launch-data branch up to date: how launches ended, which the app looks up, and the
+# Keeps the launch-data branch up to date: how launches ended and a brief schedule, which the app looks up, and the
 # calendars people subscribe to, whose addresses must never change. It's a single commit that's
 # replaced each time, so the repository doesn't grow, and master is never touched.
 on:

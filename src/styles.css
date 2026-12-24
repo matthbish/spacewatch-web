@@ -397,6 +397,7 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 }
 .launch-card__jellyfish { margin-top: 8px; font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.03em; color: var(--on-tertiary-container); }
 .launch-card__sky { white-space: nowrap; }
+.launch-card__note { font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 0.045em; color: var(--on-surface-variant); }
 .launch-card__foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .launch-card__location {
   flex: 1;
@@ -419,6 +420,8 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .countdown { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .countdown--compact { font-size: 16px; line-height: 20px; }
 .countdown--large { font-size: 28px; line-height: 34px; }
+/* "Around Feb 7, 2027, 10:18 AM" is too long for one line on a small phone. */
+.countdown--words { white-space: normal; }
 @media (min-width: 840px) { .countdown--large { font-size: 36px; line-height: 44px; } }
 
 .status { font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.04em; }
@@ -524,6 +527,8 @@ hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 0; }
 .detail__calendar:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
 .detail__rows { display: flex; flex-direction: column; gap: 20px; }
 .detail__rows:empty { display: none; }
+/* A favorite with only a name left has no rows, which would leave two lines together. */
+.detail hr:has(+ .detail__rows:empty + .detail__rows:empty) { display: none; }
 .detail-row dt { display: flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 500; letter-spacing: 0.04em; color: var(--on-surface-variant); }
 .detail-row dd { font-size: 16px; line-height: 24px; margin-top: 2px; }
 .detail-row a { text-decoration: none; }

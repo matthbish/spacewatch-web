@@ -3,6 +3,7 @@ import type { Page, TestInfo } from '@playwright/test';
 export const HOUR = 3_600_000;
 export const API = 'https://ll.thespacedevs.com/**';
 export const RESULTS = 'https://raw.githubusercontent.com/**/launch-data/results.json';
+export const SCHEDULE = 'https://raw.githubusercontent.com/**/launch-data/schedule.json';
 
 interface DtoOptions {
   id: string;
@@ -45,7 +46,7 @@ export function schedule(now = Date.now()) {
 
 export async function mockApi(page: Page, opts: { status?: number; body?: unknown; delayMs?: number } = {}) {
   const calls: string[] = [];
-  await page.route(RESULTS, (route) => route.fulfill({ status: 404, body: '' }));
+  for (const file of [RESULTS, SCHEDULE]) await page.route(file, (route) => route.fulfill({ status: 404, body: '' }));
   await page.route(API, async (route) => {
     calls.push(route.request().url());
     if (opts.delayMs) await new Promise((r) => setTimeout(r, opts.delayMs));

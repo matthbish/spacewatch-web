@@ -2,15 +2,16 @@ import { useEffect, useState } from 'preact/hooks';
 import { type CloudForecast, isCloudForecast, isFor } from './clouds';
 import {
   API_URL, CACHE_TTL_HOURS, LAUNCH_RESULTS_URL, NEAR_LAUNCH_TTL_HOURS, RESULTS_RECHECK_MINUTES, RESULTS_TTL_HOURS,
-  RETRY_AFTER_FAILURE_MINUTES, WATCH_AFTER_LAUNCH_HOURS,
+  RETRY_AFTER_FAILURE_MINUTES, SCHEDULE_TTL_HOURS, SCHEDULE_URL, WATCH_AFTER_LAUNCH_HOURS,
 } from './config';
 import {
-  type Favorite, type FavoriteType, type Launch, type RefreshResult,
-  awaitingResult, favoriteKey, isSoon, lacksResult, mapLaunchesResponse, mergeLaunches,
+  FAVORITE_TYPES, type Favorite, type FavoriteType, type Launch, type RefreshResult,
+  awaitingResult, favoriteKey, hasPassed, isFinal, isSoon, lacksResult, mapLaunchesResponse, mergeLaunches,
 } from './domain';
 import type { Place } from './jellyfish';
+import { type KeptLaunch, applySchedule, isKeptLaunch, isLongFlown, keepFavorites } from './kept';
 import { inOneTab } from './platform';
-import { type LaunchResults, applyResults, isLaunchResults, readResults } from './results';
+import { type LaunchResults, applyResults, isLaunchResults, isSchedule, readResults, readSchedule } from './results';
 
 export type ThemeMode = 'SYSTEM' | 'LIGHT' | 'DARK';
 
@@ -50,6 +51,11 @@ export interface State {
   results: LaunchResults | null;
   /** When fetching those last failed, until it works or there's reason to expect better. */
   resultsFailedAt: number | null;
+  /** Favorite launches the last refresh didn't include. Never in `launches`, unless they've just had their time. */
+  kept: KeptLaunch[];
+  /** The last published schedule, already applied to `kept`. */
+  schedule: LaunchResults | null;
+  scheduleFailedAt: number | null;
   favorites: Favorite[];
   settings: Settings;
   /** Where the user watches from; only ever stored on this device. */
@@ -73,6 +79,8 @@ export interface State {
 // Persisted slices, each under its own key so a corrupt launch cache can never take favorites
 // or settings down with it.
 const PERSISTED = {
+  kept: 'spacewatch.kept',
+  schedule: 'spacewatch.schedule',
   launches: 'spacewatch.launches',
   lastRefresh: 'spacewatch.lastRefresh',
   results: 'spacewatch.results',
@@ -99,6 +107,13 @@ function isPlace(v: unknown): boolean {
   return !!p && typeof p.name === 'string' && Number.isFinite(p.lat) && Number.isFinite(p.lon);
 }
 
+function applyKeptResults(kept: KeptLaunch[], results: LaunchResults | null): KeptLaunch[] {
+  return kept.map((k) => {
+    const [launch] = applyResults([k.launch], results);
+    return launch === k.launch ? k : { ...k, launch };
+  });
+}
+
 function loadPersisted(): Pick<State, PersistedKey> {
   const settings = read<Partial<Settings>>(PERSISTED.settings, (v) => !!v && typeof v === 'object', {});
   const results = read<LaunchResults | null>(PERSISTED.results, isLaunchResults, null);
@@ -106,12 +121,17 @@ function loadPersisted(): Pick<State, PersistedKey> {
   const launches = applyResults(read<Launch[]>(PERSISTED.launches, Array.isArray, []), results);
   // A cache saved by an older version is still shown, but counts as never refreshed so the next
   // load fetches the fields it lacks instead of waiting out the TTL.
-  const outdated = launches.some((l) => !('imageUrl' in l) || !('padLat' in l));
+  const outdated = !launches.length || launches.some((l) => !('imageUrl' in l) || !('padLat' in l));
+  const favorites = read<Favorite[]>(PERSISTED.favorites, Array.isArray, []).filter((f) => typeof f?.refId === 'string' && FAVORITE_TYPES.includes(f.type));
+  const kept = applyKeptResults(read<unknown[]>(PERSISTED.kept, Array.isArray, []).filter(isKeptLaunch), results);
   const saved = {
     launches,
+    // Favorites from before their launches were kept, or whose copy was damaged, still have a name.
+    kept: !launches.length ? kept : [...kept, ...keepFavorites(favorites, [], [], [...launches, ...kept.map((k) => k.launch)], 0)],
+    schedule: read<LaunchResults | null>(PERSISTED.schedule, isSchedule, null),
     results,
     lastRefresh: outdated ? null : read(PERSISTED.lastRefresh, (v) => typeof v === 'number', null),
-    favorites: read(PERSISTED.favorites, Array.isArray, []),
+    favorites,
     settings: { ...DEFAULT_SETTINGS, ...settings },
     place: read<Place | null>(PERSISTED.place, isPlace, null),
     clouds: read<CloudForecast | null>(PERSISTED.clouds, isCloudForecast, null),
@@ -144,6 +164,7 @@ let state: State = {
   toast: null,
   cloudsFailedAt: null,
   resultsFailedAt: null,
+  scheduleFailedAt: null,
 };
 const listeners = new Set<() => void>();
 
@@ -173,6 +194,12 @@ export function setState(patch: Partial<State>, persist = true) {
 /** Re-reads persisted state, e.g. after another tab changed it. Also used to reset tests. */
 export function reloadFromStorage() {
   setState(loadPersisted(), false);
+}
+
+/** Kept launches alone, for the same reason as the forecast below. */
+function reloadKept() {
+  const { kept, schedule } = loadPersisted();
+  setState({ kept, schedule }, false);
 }
 
 /** The forecast alone, so that lists worked out from the saved place aren't started over. */
@@ -281,10 +308,23 @@ async function doRefresh(force: boolean): Promise<RefreshResult> {
     if (!response.ok) return finish({ kind: 'failed', reason: 'SERVER_ERROR' });
     const fetched = mapLaunchesResponse(await response.json());
     const refreshedAt = Date.now();
-    const previousIds = new Set(state.launches.map((l) => l.id));
-    const hadCache = previousIds.size > 0;
-    onLaunchUpdate(state.launches, fetched);
-    setState({ launches: applyResults(mergeLaunches(state.launches, fetched, refreshedAt), state.results), lastRefresh: refreshedAt });
+    const { results, schedule, lastRefresh } = state;
+    const hadCache = state.launches.length > 0;
+    // Kept ones too: a favorite that returns isn't new, and may have a new time.
+    const previous = [...state.kept.map((k) => k.launch), ...state.launches];
+    const previousIds = new Set(previous.map((l) => l.id));
+    const found = applySchedule(applyKeptResults(keepFavorites(state.favorites, state.kept, state.launches, fetched, lastRefresh ?? 0), results), schedule);
+    const gone = new Set(found.filter((k) => isLongFlown(k, refreshedAt)).map((k) => k.launch.id));
+    const kept = found.filter((k) => !gone.has(k.launch.id));
+    const launches = applyResults(mergeLaunches(state.launches, fetched, refreshedAt), results);
+    onLaunchUpdate(previous, [...fetched, ...movedLaunches(kept)]);
+    setState({
+      // First, so that another tab never sees a launch in neither.
+      kept,
+      launches: withoutMoved(launches, kept, refreshedAt),
+      lastRefresh: refreshedAt,
+      ...(gone.size && { favorites: state.favorites.filter((f) => f.type !== 'LAUNCH' || !gone.has(f.refId)) }),
+    });
     // On a first-ever fetch everything is "new"; that's not news worth a notification.
     if (hadCache) onNewLaunches(fetched.filter((l) => !previousIds.has(l.id)));
     return finish({ kind: 'success' });
@@ -297,15 +337,25 @@ async function doRefresh(force: boolean): Promise<RefreshResult> {
   }
 }
 
-const RESULTS_TIMEOUT_MS = 10_000;
+/** Kept launches the published schedule has a time for. */
+const movedLaunches = (kept: KeptLaunch[]) => kept.filter((k) => k.listed).map((k) => k.launch);
+
+/** Leaves out launches that seemed to have flown, but turn out to have been put off. */
+function withoutMoved(launches: Launch[], kept: KeptLaunch[], now: number): Launch[] {
+  const ids = new Set(movedLaunches(kept).filter((l) => !hasPassed(l, now)).map((l) => l.id));
+  return launches.some((l) => ids.has(l.id)) ? launches.filter((l) => !ids.has(l.id)) : launches;
+}
+
+const PUBLISHED_TIMEOUT_MS = 10_000;
+
+/** Not just "older than": a device clock that has since been corrected mustn't stop a check for hours. */
+const isWithin = (time: number, now: number, ms: number) => Math.abs(now - time) < ms;
 
 function areResultsDue(now: number): boolean {
   if (!state.launches.some((l) => lacksResult(l, now))) return false;
-  // Not just "older than": a device clock that has since been corrected mustn't stop this for hours.
-  const isRecent = (time: number, ms: number) => Math.abs(now - time) < ms;
-  if (state.resultsFailedAt !== null && isRecent(state.resultsFailedAt, RETRY_AFTER_FAILURE_MINUTES * 60_000)) return false;
+  if (state.resultsFailedAt !== null && isWithin(state.resultsFailedAt, now, RETRY_AFTER_FAILURE_MINUTES * 60_000)) return false;
   return !state.results
-    || !(isRecent(state.results.updated, RESULTS_TTL_HOURS * 3_600_000) || isRecent(state.results.checkedAt, RESULTS_RECHECK_MINUTES * 60_000));
+    || !(isWithin(state.results.updated, now, RESULTS_TTL_HOURS * 3_600_000) || isWithin(state.results.checkedAt, now, RESULTS_RECHECK_MINUTES * 60_000));
 }
 
 let resultsInFlight: Promise<void> | null = null;
@@ -321,7 +371,7 @@ export function refreshResults(): Promise<void> {
 
 async function doRefreshResults(): Promise<void> {
   if (!navigator.onLine || !areResultsDue(Date.now())) return;
-  const signal = AbortSignal.timeout(RESULTS_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(PUBLISHED_TIMEOUT_MS);
   try {
     await inOneTab('spacewatch.results', signal, async () => {
       // The tab that went first may have just saved them.
@@ -342,23 +392,69 @@ async function doRefreshResults(): Promise<void> {
 
 function keepResults(results: LaunchResults) {
   const launches = applyResults(state.launches, results);
-  setState(launches === state.launches ? { results } : { results, launches });
+  setState({ results, kept: applyKeptResults(state.kept, results), ...(launches !== state.launches && { launches }) });
 }
 
 function reloadResults() {
   const { results } = loadPersisted();
-  if (results && results.checkedAt !== state.results?.checkedAt) setState({ results, launches: applyResults(state.launches, results) }, false);
+  if (results && results.checkedAt !== state.results?.checkedAt) setState({ results, launches: applyResults(state.launches, results), kept: applyKeptResults(state.kept, results) }, false);
+}
+
+function isScheduleDue(now: number): boolean {
+  const { favorites, kept, schedule, scheduleFailedAt } = state;
+  const ids = new Set(favorites.filter((f) => f.type === 'LAUNCH').map((f) => f.refId));
+  const missing = kept.filter((k) => ids.has(k.launch.id) && !isFinal(k.launch.status));
+  if (!missing.length) return false;
+  if (scheduleFailedAt !== null && isWithin(scheduleFailedAt, now, RETRY_AFTER_FAILURE_MINUTES * 60_000)) return false;
+  if (!schedule) return true;
+  // One made before a launch went missing can't say where it went, but the next one can.
+  const wait = missing.some((k) => schedule.updated < k.seenAt) ? RESULTS_TTL_HOURS : SCHEDULE_TTL_HOURS;
+  return !isWithin(schedule.updated, now, RESULTS_TTL_HOURS * 3_600_000) && !isWithin(schedule.checkedAt, now, wait * 3_600_000);
+}
+
+let scheduleInFlight: Promise<void> | null = null;
+
+/** Looks up favorite launches the app no longer follows, if there are any. Fails as quietly as the results do. */
+export function refreshSchedule(): Promise<void> {
+  scheduleInFlight ??= doRefreshSchedule().finally(() => { scheduleInFlight = null; });
+  return scheduleInFlight;
+}
+
+async function doRefreshSchedule(): Promise<void> {
+  if (!navigator.onLine || !isScheduleDue(Date.now())) return;
+  const signal = AbortSignal.timeout(PUBLISHED_TIMEOUT_MS);
+  try {
+    await inOneTab('spacewatch.schedule', signal, async () => {
+      const saved = loadPersisted();
+      if (saved.schedule && saved.schedule.checkedAt !== state.schedule?.checkedAt) setState(saved, false);
+      if (!isScheduleDue(Date.now())) return;
+      const response = await fetch(SCHEDULE_URL, { signal });
+      if (!response.ok) throw new Error(String(response.status));
+      const fetched = readSchedule(await response.json(), Date.now());
+      keepSchedule(state.schedule && state.schedule.updated > fetched.updated ? { ...state.schedule, checkedAt: fetched.checkedAt } : fetched);
+    });
+  } catch {
+    if (navigator.onLine) setState({ scheduleFailedAt: Date.now() }, false);
+  }
+}
+
+function keepSchedule(schedule: LaunchResults) {
+  const kept = applySchedule(state.kept, schedule);
+  onLaunchUpdate(state.kept.map((k) => k.launch), movedLaunches(kept));
+  setState({ kept, launches: withoutMoved(state.launches, kept, Date.now()), schedule });
+  setState({ scheduleFailedAt: null }, false);
 }
 
 /**
  * The automatic check, on opening the app, coming back to it, and every few minutes. Results are
  * looked up first when they could spare Launch Library a request, and again for launches a refresh
- * has just found gone from the schedule.
+ * has just found gone from the schedule. Whatever favorites are still missing after that are looked up last.
  */
 export async function checkForUpdates(): Promise<void> {
   if (!isPastTtl(state, Date.now())) await refreshResults();
   await refresh();
   await refreshResults();
+  await refreshSchedule();
 }
 
 export const MANUAL_REFRESH_MIN_MS = 800;
@@ -373,7 +469,7 @@ export async function refreshNow(): Promise<void> {
   setState({ manualRefreshing: true }, false);
   const [result] = await Promise.all([refresh(true), new Promise((r) => setTimeout(r, MANUAL_REFRESH_MIN_MS))]);
   setState({ manualRefreshing: false }, false);
-  void refreshResults();
+  void refreshResults().then(refreshSchedule);
   showToast(
     result.kind === 'success' ? 'Launch data updated'
       : result.kind === 'offline' ? "You're offline — showing previously saved data"
@@ -390,13 +486,14 @@ function finish(result: RefreshResult): RefreshResult {
 /** Wires browser events that keep state honest: connectivity and other tabs' writes. */
 export function startStoreListeners() {
   window.addEventListener('online', () => {
-    setState({ online: true, cloudsFailedAt: null, resultsFailedAt: null }, false);
+    setState({ online: true, cloudsFailedAt: null, resultsFailedAt: null, scheduleFailedAt: null }, false);
     void checkForUpdates();
   });
   window.addEventListener('offline', () => setState({ online: false }, false));
   window.addEventListener('storage', (e) => {
     if (e.key === PERSISTED.clouds) reloadClouds();
     else if (e.key === PERSISTED.results) reloadResults();
+    else if (e.key === PERSISTED.kept || e.key === PERSISTED.schedule) reloadKept();
     else if (e.key === null || Object.values(PERSISTED).includes(e.key as never)) reloadFromStorage();
   });
 }

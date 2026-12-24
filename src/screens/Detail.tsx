@@ -15,6 +15,7 @@ import { StatusLabel } from '../components/StatusLabel';
 import { type Launch, deriveRegion, formatClock, formatLastUpdated, formatLaunchDateTimeCompact, formatNet, hasClockTime, hasPassed, isFinal, timeReached, zeroLabel } from '../domain';
 import { Icon } from '../icons';
 import { type Place, activeSighting, jellyfishVerdict, whyNot } from '../jellyfish';
+import { keptNote } from '../kept';
 import { requestPermissionForFavorite } from '../notifications';
 import { paths } from '../router';
 import { firstLoad, isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
@@ -73,7 +74,10 @@ function noJellyfish(launch: Launch, place: Place): string | null {
 export function DetailScreen({ id }: { id: string }) {
   const s = useStore((x) => x);
   const now = useNow(1_000);
-  const launch = s.launches.find((l) => l.id === id) ?? null;
+  const saved = s.launches.find((l) => l.id === id);
+  const kept = saved ? undefined : s.kept.find((k) => k.launch.id === id);
+  const launch = saved ?? kept?.launch ?? null;
+  const note = kept ? keptNote(kept, s.schedule, now) : null;
   const webcastOk = useReachable(launch?.webcastUrl ?? null);
 
   if (!launch) {
@@ -91,7 +95,7 @@ export function DetailScreen({ id }: { id: string }) {
   }
 
   const fav = isFavorite(s, 'LAUNCH', launch.id);
-  const passed = hasPassed(launch, now);
+  const passed = !note && hasPassed(launch, now);
   const sighting = activeSighting(launch, s.place, now);
   const region = deriveRegion(launch.locationName, launch.countryCode);
   // "GO for launch" isn't the latest once it's known how the launch ended.
@@ -120,17 +124,17 @@ export function DetailScreen({ id }: { id: string }) {
           license={launch.imageLicense ?? null}
         />
         <div class="detail__countdown">
-          {passed || hasClockTime(launch)
+          {note ? <span class="countdown countdown--large countdown--words">{note.heading}</span> : passed || hasClockTime(launch)
             ? <CountdownText net={launch.net} passed={passed} passedLabel={zeroLabel(launch.status)} class="countdown--large" />
             : <span class="countdown countdown--large">{formatNet(launch)}</span>}
-          <StatusLabel status={launch.status} />
+          {(!note || note.isListed) && <StatusLabel status={launch.status} />}
         </div>
         <p class="detail__date">
-          {passed || hasClockTime(launch)
+          {note ? note.detail : passed || hasClockTime(launch)
             ? <time dateTime={new Date(launch.net).toISOString()}>{formatNet(launch)}</time>
             : 'No exact time yet'}
         </p>
-        {!passed && !timeReached(launch, now) && canAddToCalendar(launch) && (
+        {!note && !passed && !timeReached(launch, now) && canAddToCalendar(launch) && (
           <button type="button" class="text-button detail__calendar" onClick={() => downloadCalendar(
             launchCalendar(launch, sighting, s.place, `${location.origin}${import.meta.env.BASE_URL}${paths.launch(launch.id)}`), 'launch.ics',
           )}>
@@ -138,7 +142,7 @@ export function DetailScreen({ id }: { id: string }) {
           </button>
         )}
 
-        {sighting && s.place && <JellyfishOutlook place={s.place} sighting={sighting} />}
+        {!note && sighting && s.place && <JellyfishOutlook place={s.place} sighting={sighting} />}
 
         <hr />
 
@@ -158,16 +162,16 @@ export function DetailScreen({ id }: { id: string }) {
         )}
 
         <dl class="detail__rows">
-          <DetailRow label="Launch window" value={passed ? null : launchWindow(launch)} />
+          <DetailRow label="Launch window" value={passed || note ? null : launchWindow(launch)} />
           <DetailRow label="Orbit" value={launch.orbitName ?? null} />
-          <DetailRow label="Launch weather" value={passed ? null : weather(launch)} />
+          <DetailRow label="Launch weather" value={passed || note ? null : weather(launch)} />
           <DetailRow label="Booster landing" value={launch.boosterLanding ?? null} />
-          {!passed && !sighting && (s.place
+          {!note && !passed && !sighting && (s.place
             ? <DetailRow label="Jellyfish" info={<JellyfishInfo />} value={noJellyfish(launch, s.place)} />
             : <DetailRow label="Jellyfish" info={<JellyfishInfo />} value="Set your location to check" href={paths.location} />)}
         </dl>
 
-        {(!passed || sighting) && <JellyfishMap launch={launch} place={s.place} />}
+        {!note && (!passed || sighting) && <JellyfishMap launch={launch} place={s.place} />}
 
         {launch.missionDescription && (
           <>
@@ -181,7 +185,7 @@ export function DetailScreen({ id }: { id: string }) {
 
         {update && (
           <section class="detail__about">
-            <h2>Latest update</h2>
+            <h2>{note ? 'Last saved update' : 'Latest update'}</h2>
             <p>{update.text}</p>
             <p class="detail__updated">{formatLastUpdated(update.at)}</p>
           </section>
@@ -194,7 +198,7 @@ export function DetailScreen({ id }: { id: string }) {
         )}
 
         <hr />
-        <AskAi launch={launch} />
+        <AskAi launch={launch} isListed={!note || note.isListed} />
       </article>
     </>
   );

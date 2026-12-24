@@ -341,6 +341,20 @@ describe('notifyTimeChanges', () => {
     expect(shown.map((n) => n.close.mock.calls.length)).toEqual([1, 1, 0, 0]);
   });
 
+  it('remembers the known time of a launch that is not in this update, while it is still followed', async () => {
+    const small = launch({ net: old.net + 2 * 60_000 });
+    setState({ launches: [old] });
+    notifyTimeChanges([old], [small], now);
+    setState({ launches: [], kept: [{ launch: small, seenAt: now, listed: false }] });
+    notifyTimeChanges([small], [], now);
+    notifyTimeChanges([small], [launch({ net: old.net + 6 * 60_000 })], now);
+    await settle();
+    expect(FakeNotification.instances.map((n) => n.title)).toEqual(['Launch delayed']);
+    setState({ kept: [] });
+    notifyTimeChanges([], [], now);
+    expect(localStorage.getItem('spacewatch.knownTimes')).toBeNull();
+  });
+
   it('stands in for a reminder due at the same moment', async () => {
     const moved = launch({ net: now + HOUR });
     notifyTimeChanges([old], [moved], now);

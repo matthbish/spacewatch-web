@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { feed, main, mapResults, updateEvents } from './launches.mjs';
+import { feed, main, mapResults, mapSchedule, updateEvents } from './launches.mjs';
 
 const DAY = 86_400_000;
 const now = Date.parse('2026-12-24T12:00:00Z');
@@ -154,6 +154,23 @@ describe('updateEvents', () => {
   });
 });
 
+describe('mapSchedule', () => {
+  const due = now + 3 * DAY;
+  it('has every launch in either list once, in order, with what the app needs', () => {
+    const both = planned('both', now - HOUR, { status: { abbrev: 'Failure' }, failreason: 'Lost thrust.', last_updated: at(now) });
+    const launches = mapSchedule(list(both, planned('q', due, { net_precision: { abbrev: 'Q1' }, failreason: 'left over' })), body(raw(), both), []);
+    expect(launches.filter((l) => l.id === 'both')).toEqual([{ id: 'both', status: 'Failure', net: now - HOUR, precision: 'MIN', changed: now, reason: 'Lost thrust.' }]);
+    expect(launches.find((l) => l.id === 'q')).toEqual({ id: 'q', status: 'Go', net: due, precision: 'Q1', changed: null });
+    expect(launches).toHaveLength(1 + 1 + 1 + 12 + 60);
+    expect(launches.map((l) => l.net)).toEqual(launches.map((l) => l.net).sort((a, b) => a - b));
+  });
+  it('carries over the ones that flew when their list is missing, and leaves out broken records', () => {
+    const saved = [{ id: 'flown', status: 'Success', net: 1, precision: null, changed: null }, { id: 'planned', status: 'Go', net: 2, precision: null, changed: null }];
+    const ids = mapSchedule({ results: [null, {}, { id: 'x', net: null }, planned('a', due)] }, null, saved).map((l) => l.id);
+    expect(ids).toEqual(['flown', 'a']);
+  });
+});
+
 describe('feed', () => {
   it('is named, asks to be checked every two hours, and folds and escapes', () => {
     const text = feed('Größe, Ltd; launches', steps([list(planned('a', now + DAY, { mission: { name: 'A, B; C\\D\n\u0007 — ' + '火'.repeat(60) } })), null]));
@@ -183,7 +200,7 @@ describe('a whole run', () => {
     serve(() => Response.json(body(recent())));
     await main(dir);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(readdirSync(dir).sort()).toEqual(['calendar.json', 'launches-121.ics', 'launches-147.ics', 'launches.ics', 'results.json']);
+    expect(readdirSync(dir).sort()).toEqual(['calendar.json', 'launches-121.ics', 'launches-147.ics', 'launches.ics', 'results.json', 'schedule.json']);
     expect(read('launches.ics')).toMatch(/UID:feed_a@[^]*UID:feed_e@/);
     expect(read('launches.ics')).toContain('X-WR-CALNAME:Rocket launches');
     expect(read('launches-147.ics')).toContain('X-WR-CALNAME:Rocket Lab launches');
@@ -221,6 +238,27 @@ describe('a whole run', () => {
     expect(names.map(read)).toEqual(before);
     expect(file().launches[0].id).toBe('z');
     expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/^::warning::launches\.ics: /));
+    expect(process.exitCode).toBeUndefined();
+  });
+  it('publishes the schedule with both lists, and keeps it whenever the new one is in doubt', async () => {
+    const schedule = () => JSON.parse(read('schedule.json'));
+    serve(() => Response.json(body(recent())));
+    await main(dir);
+    expect(schedule()).toMatchObject({ updated: expect.any(Number) });
+    expect(schedule().launches.map((l) => l.id)).toEqual(expect.arrayContaining(['a', 'old-0', 'e', 'later-0']));
+    const before = read('schedule.json');
+    // Four of the five that were coming up are gone at once: a broken answer, not news.
+    serve(() => Response.json(body(recent())), () => Response.json(list(...['a', 'b', 'c', 'd', 'e'].map((id) => planned(id, Date.now() + DAY)))));
+    await main(dir);
+    const full = read('schedule.json');
+    serve(() => Response.json(body(recent())), () => Response.json(list(planned('e', Date.now() + DAY))));
+    await main(dir);
+    expect(read('schedule.json')).toBe(full);
+    expect(full).not.toBe(before);
+    serve(() => new Response('', { status: 429 }), () => Response.json(list(...['a', 'b', 'c', 'd'].map((id) => planned(id, Date.now() + DAY)))));
+    await main(dir);
+    expect(schedule().launches.map((l) => l.id)).toEqual(expect.arrayContaining(['old-0', 'd']));
+    expect(schedule().launches.map((l) => l.id)).not.toContain('e');
     expect(process.exitCode).toBeUndefined();
   });
   it('updates the calendars when the results are turned away', async () => {

@@ -27,3 +27,8 @@ it('never states a time for a launch that only has a date', () => {
   const p = launchPrompt(launch({ net: Date.parse('2027-01-31T00:00:00Z'), netPrecision: 'M', netIsPrecise: false }));
   expect(p).toContain('Launch time: January 2027 (no exact time yet)');
 });
+
+it("doesn't pass off a time the schedule no longer has as current", () => {
+  expect(launchPrompt(launch(), false)).toMatch(/Last known launch time, which may have changed: \d{4}/);
+  expect(launchPrompt(launch({ net: 0 }), false)).not.toMatch(/launch time|1970/);
+});

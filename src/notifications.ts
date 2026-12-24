@@ -260,15 +260,19 @@ async function closeNotifications(tags: string[]) {
 }
 
 export function notifyTimeChanges(previous: Launch[], fetched: Launch[], now = Date.now()) {
-  const { favorites, settings, place } = getState();
+  const { favorites, settings, place, launches, kept } = getState();
   if (!settings.notificationsEnabled || !settings.notifyTimeChanges || getPermission() !== 'granted') {
     writeKnownTimes({});
     return;
   }
   const watchFrom = settings.notifyJellyfish ? place : null;
   // Shared through localStorage, and written first, so a second tab refreshing alongside finds nothing left to say.
-  const { changes, known } = launchTimeChanges(previous, fetched, favorites, watchFrom, readKnownTimes(), now);
-  writeKnownTimes(known);
+  const saved = readKnownTimes();
+  const { changes, known } = launchTimeChanges(previous, fetched, favorites, watchFrom, saved, now);
+  // Nothing was heard about the rest this time, so what's known of those still being followed stands.
+  const others = new Set([...launches, ...kept.map((k) => k.launch)].map((l) => l.id));
+  fetched.forEach((l) => others.delete(l.id));
+  writeKnownTimes({ ...Object.fromEntries(Object.entries(saved).filter(([id]) => others.has(id))), ...known });
   if (changes.length > MAX_SEPARATE) {
     const more = changes.length - MAX_SEPARATE;
     void notify(`${changes.length} launch times changed`, `${changes.slice(0, MAX_SEPARATE).map((c) => c.launch.missionName).join(', ')}, and ${more} more`, 'time-changes', paths.home, true);

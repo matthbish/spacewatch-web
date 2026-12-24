@@ -42,6 +42,18 @@ export const RESULTS_TTL_HOURS = 2;
 export const RESULTS_RECHECK_MINUTES = 30;
 
 /**
+ * The next 100 or so launches and the last 30 to fly, in brief, published by the same workflow. It says
+ * what became of a favorite launch that's no longer among the 30 above.
+ */
+export const SCHEDULE_URL = 'https://raw.githubusercontent.com/matthbish/spacewatch-web/launch-data/schedule.json';
+
+/** How often to look again for a favorite that's still missing. Those are weeks away, if they're coming at all. */
+export const SCHEDULE_TTL_HOURS = 6;
+
+/** How long a favorite launch stays in Favorites after it flew. */
+export const FLOWN_FAVORITE_DAYS = 30;
+
+/**
  * The calendars people subscribe to, made by the same workflow: this plus ".ics" for every launch, or
  * plus "-121.ics" for provider 121. Calendar apps keep these addresses for good, so they can't change.
  */

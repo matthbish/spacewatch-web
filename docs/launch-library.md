@@ -33,6 +33,11 @@ The same run asks for `launches/upcoming/?limit=100&mode=normal`, for the [calen
 It uses `id`, `net`, `net_precision`, `status`, `failreason`, `rocket.configuration`, `mission.name`, `launch_service_provider`, and
 `pad.location.name`. Both lists together make two requests every two hours.
 
+## Schedule
+
+From those same two answers it also writes `schedule.json`: `id`, `net`, `net_precision`, `status`, `last_updated`, and for a failure
+`failreason`. The app looks up [favorite launches](../README.md#how-favorite-launches-are-kept) in it that are no longer among its 30.
+
 ## Left out on purpose
 
 - **Agency, rocket, and pad statistics**: a dashboard, not a quiet list.

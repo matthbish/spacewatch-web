@@ -1,6 +1,6 @@
 import { type Launch, type LaunchStatus, isFinal, netFields, statusFromAbbrev } from './domain';
 
-/** How one launch ended, as published by scripts/launches.mjs. */
+/** How one launch ended, or in the schedule file where it stands, as published by scripts/launches.mjs. */
 export interface LaunchResult {
   id: string;
   status: LaunchStatus;
@@ -21,8 +21,10 @@ export interface LaunchResults {
 
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** Reads the published file. Entries that make no sense are skipped; throws if the whole thing doesn't. */
-export function readResults(body: unknown, checkedAt: number): LaunchResults {
+const isAnyStatus = () => true;
+
+/** Reads a published file. Entries that make no sense are skipped; throws if the whole thing doesn't. */
+export function readResults(body: unknown, checkedAt: number, wanted: (s: LaunchStatus) => boolean = isFinal): LaunchResults {
   const { updated, launches } = (body ?? {}) as Record<string, unknown>;
   if (!isTime(updated) || !Array.isArray(launches)) throw new SyntaxError('Malformed launch results');
   return {
@@ -31,7 +33,7 @@ export function readResults(body: unknown, checkedAt: number): LaunchResults {
     launches: launches.flatMap((raw) => {
       const { id, status, net, precision, changed, reason } = (raw ?? {}) as Record<string, unknown>;
       const result = statusFromAbbrev(typeof status === 'string' ? status : null);
-      if (typeof id !== 'string' || !isFinal(result) || !isTime(net)) return [];
+      if (typeof id !== 'string' || !wanted(result) || !isTime(net)) return [];
       return [{
         id,
         status: result,
@@ -44,11 +46,15 @@ export function readResults(body: unknown, checkedAt: number): LaunchResults {
   };
 }
 
-export function isLaunchResults(v: unknown): boolean {
+export const readSchedule = (body: unknown, checkedAt: number) => readResults(body, checkedAt, isAnyStatus);
+
+export function isLaunchResults(v: unknown, wanted: (s: LaunchStatus) => boolean = isFinal): boolean {
   const r = v as LaunchResults | null;
   return !!r && isTime(r.updated) && isTime(r.checkedAt) && Array.isArray(r.launches)
-    && r.launches.every((l) => !!l && typeof l.id === 'string' && isFinal(l.status) && isTime(l.net));
+    && r.launches.every((l) => !!l && typeof l.id === 'string' && wanted(l.status) && isTime(l.net));
 }
+
+export const isSchedule = (v: unknown) => isLaunchResults(v, isAnyStatus);
 
 function withResult(launch: Launch, result: LaunchResult): Launch {
   if (isFinal(launch.status)) {

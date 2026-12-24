@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_SETTINGS, MANUAL_REFRESH_MIN_MS, TTL_MS, checkForUpdates, getState, isCacheStale, isFavorite, refresh, refreshNow, refreshResults,
+  DEFAULT_SETTINGS, MANUAL_REFRESH_MIN_MS, TTL_MS, checkForUpdates, getState, isCacheStale, isFavorite, refresh, refreshNow, refreshResults, refreshSchedule,
   reloadFromStorage, setFavorite, setLaunchUpdateHandler, setNewLaunchHandler, setPlace, setState, startStoreListeners, updateSettings,
 } from './store';
-import { API_URL, LAUNCH_RESULTS_URL } from './config';
+import { API_URL, LAUNCH_RESULTS_URL, SCHEDULE_URL } from './config';
+import { keptState } from './kept';
 import { HOUR, launch, launchDto } from './test-fixtures';
 
 function setOnline(online: boolean) {
@@ -21,7 +22,7 @@ const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body),
 beforeEach(() => {
   localStorage.clear();
   reloadFromStorage();
-  setState({ refreshing: false, manualRefreshing: false, lastResult: null, online: true, toast: null, resultsFailedAt: null }, false);
+  setState({ refreshing: false, manualRefreshing: false, lastResult: null, online: true, toast: null, resultsFailedAt: null, scheduleFailedAt: null }, false);
   setNewLaunchHandler(() => {});
   setLaunchUpdateHandler(() => {});
   setOnline(true);
@@ -423,5 +424,215 @@ describe('refreshNow (refresh buttons)', () => {
     mockFetch(() => Promise.resolve(new Response('', { status: 500 })));
     await refreshNow();
     expect(getState().toast?.text).toBe('Refresh failed — showing previously saved data');
+  });
+});
+
+describe('favorite launches that drop out of the list', () => {
+  const day = 24 * HOUR;
+  const x = (over = {}) => launch({ id: 'x', missionName: 'Lost', net: Date.now() + 5 * day, updatedAt: Date.now() - 9 * day, ...over });
+  const entry = (over = {}) => ({ id: 'x', status: 'TBD', net: Date.now() + 80 * day, precision: 'M', changed: Date.now() - HOUR, ...over });
+  let file: () => Promise<Response>;
+  let list: unknown[];
+  let asked: string[];
+  const publish = (launches: unknown[], updated = Date.now()) => { file = () => ok({ updated, launches }); };
+  const kept = () => getState().kept.map((k) => [k.launch.id, keptState(k, getState().schedule)]);
+  const favorites = () => getState().favorites.map((f) => f.refId);
+  beforeEach(() => {
+    asked = [];
+    list = [launchDto()];
+    publish([entry()]);
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      asked.push(url);
+      return url === SCHEDULE_URL ? file() : url === API_URL ? ok({ results: list }) : Promise.resolve(new Response('', { status: 404 }));
+    }));
+    setState({ launches: [x(), launch()], lastRefresh: Date.now() - 25 * HOUR, results: null, schedule: null, kept: [] });
+    setFavorite('LAUNCH', 'x', 'Lost', true);
+  });
+
+  it('keeps one, apart from the launches the app follows, and drops the rest as before', async () => {
+    setState({ launches: [...getState().launches, x({ id: 'other' })] });
+    await refresh(true);
+    expect(kept()).toEqual([['x', 'UNKNOWN']]);
+    expect(getState().launches.map((l) => l.id)).toEqual(['l1']);
+    reloadFromStorage();
+    expect(getState().kept[0].launch).toMatchObject({ missionName: 'Lost', rocketName: 'Falcon 9 Block 5' });
+    // Nothing of it left to pace refreshes by, near launch or not.
+    setState({ kept: [{ ...getState().kept[0], launch: x({ net: Date.now() + HOUR }) }], lastRefresh: Date.now() - 5 * HOUR });
+    asked = [];
+    await refresh();
+    expect(asked).toEqual([]);
+  });
+
+  it('finds its new date, says so once, and stays quiet when it returns with the same one', async () => {
+    const handler = vi.fn();
+    const fresh = vi.fn();
+    setLaunchUpdateHandler(handler);
+    setNewLaunchHandler(fresh);
+    setFavorite('ROCKET', '164', 'Falcon 9', true);
+    await checkForUpdates();
+    await refresh(true);
+    expect(kept()).toEqual([['x', 'LISTED']]);
+    expect(getState().kept[0].launch).toMatchObject({ status: 'TBD', netPrecision: 'M', missionName: 'Lost' });
+    expect(asked.filter((u) => u === SCHEDULE_URL)).toHaveLength(1);
+    const moves = handler.mock.calls.filter(([before, after]) => {
+      const was = before.find((l: { id: string }) => l.id === 'x');
+      const is = after.find((l: { id: string }) => l.id === 'x');
+      return is && was.net !== is.net;
+    });
+    expect(moves).toHaveLength(1);
+
+    const { net } = getState().kept[0].launch;
+    list = [launchDto(), launchDto({ id: 'x', net: new Date(net).toISOString(), net_precision: { abbrev: 'M' } })];
+    handler.mockClear();
+    await refresh(true);
+    const [before, after] = handler.mock.calls[0];
+    expect(before.find((l: { id: string }) => l.id === 'x').net).toBe(after.find((l: { id: string }) => l.id === 'x').net);
+    expect(getState().kept).toEqual([]);
+    expect(fresh.mock.calls.flat(2)).toEqual([]);
+  });
+
+  it('says when the schedule no longer has it, and notices when it does again', async () => {
+    publish([]);
+    await checkForUpdates();
+    expect(kept()).toEqual([['x', 'UNLISTED']]);
+    setState({ schedule: { ...getState().schedule!, updated: Date.now() - 7 * HOUR, checkedAt: Date.now() - 7 * HOUR } });
+    publish([entry()]);
+    await refreshSchedule();
+    expect(kept()).toEqual([['x', 'LISTED']]);
+  });
+
+  it('asks only for a missing favorite that has not flown, and at a calm pace', async () => {
+    const asks = async (patch: Parameters<typeof setState>[0]) => {
+      asked = [];
+      setState({ scheduleFailedAt: null, ...patch });
+      await refreshSchedule();
+      return asked.length;
+    };
+    const at = (hours: number) => Date.now() - hours * HOUR;
+    const missing = [{ launch: x(), seenAt: at(24), listed: false }];
+    const schedule = (updated: number, checked: number) => ({ updated: at(updated), checkedAt: at(checked), launches: [] });
+    expect(await asks({ kept: [] })).toBe(0);
+    expect(await asks({ kept: [{ ...missing[0], launch: x({ status: 'SUCCESS' }) }] })).toBe(0);
+    expect(await asks({ kept: missing, schedule: null })).toBe(1);
+    expect(await asks({ kept: missing, schedule: schedule(8, 5.9) })).toBe(0);
+    expect(await asks({ kept: missing, schedule: schedule(8, 6.1) })).toBe(1);
+    expect(await asks({ kept: missing, schedule: schedule(30, 2.1) })).toBe(1);
+    expect(await asks({ kept: missing, schedule: schedule(30, 1.9) })).toBe(0);
+    expect(await asks({ kept: missing, schedule: schedule(-9_000, -9_000) })).toBe(1);
+    expect(await asks({ kept: missing, schedule: null, favorites: [] })).toBe(0);
+  });
+
+  it.each([
+    ['missing', () => Promise.resolve(new Response('', { status: 404 }))],
+    ['garbled', () => Promise.resolve(new Response('<html>'))],
+    ['unreachable', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('is quiet when the file is %s, and leaves it be for ten minutes', async (_, respond) => {
+    file = respond;
+    await checkForUpdates();
+    await refreshSchedule();
+    expect(asked.filter((u) => u === SCHEDULE_URL)).toHaveLength(1);
+    expect(kept()).toEqual([['x', 'UNKNOWN']]);
+    expect(getState()).toMatchObject({ toast: null, lastResult: { kind: 'success' } });
+  });
+
+  it('follows a launch that was put off at the last minute, rather than saying it flew', async () => {
+    setState({ launches: [x({ net: Date.now() - 30 * HOUR }), launch()] });
+    await refresh(true);
+    expect(getState().launches.map((l) => l.id)).toEqual(['x', 'l1']);
+    await refreshSchedule();
+    expect(getState().launches.map((l) => l.id)).toEqual(['l1']);
+    expect(kept()).toEqual([['x', 'LISTED']]);
+  });
+
+  it('learns that it flew, from either file, and lets it go a month later', async () => {
+    const flown = (days: number) => entry({ status: 'Success', net: Date.now() - days * day, precision: 'SEC' });
+    publish([flown(10)]);
+    await checkForUpdates();
+    expect(kept()).toEqual([['x', 'FLOWN']]);
+    await refresh(true);
+    expect(favorites()).toEqual(['x']);
+    setState({ kept: [{ ...getState().kept[0], launch: { ...getState().kept[0].launch, net: Date.now() - 31 * day } }] });
+    setFavorite('LAUNCH', 'l1', 'Here', true);
+    setFavorite('PROVIDER', 'x', 'Same id', true);
+    await refresh(true);
+    expect(favorites()).toEqual(['l1', 'x']);
+    expect(getState().favorites[1].type).toBe('PROVIDER');
+    expect(getState().kept).toEqual([]);
+  });
+
+  it('never lets go of one whose ending is unknown, however old', async () => {
+    setState({ launches: [launch()], kept: [{ launch: x({ net: Date.now() - 400 * day }), seenAt: 1, listed: false }] });
+    publish([]);
+    await refresh(true);
+    await refreshSchedule();
+    expect(favorites()).toEqual(['x']);
+    expect(kept()).toEqual([['x', 'UNLISTED']]);
+  });
+
+  it('has the name of one that went missing before details were kept, then its date', async () => {
+    setState({ launches: [launch()] });
+    reloadFromStorage();
+    expect(getState().kept).toMatchObject([{ launch: { id: 'x', missionName: 'Lost', net: 0 }, seenAt: 0 }]);
+    await refreshSchedule();
+    expect(getState().kept[0].launch).toMatchObject({ missionName: 'Lost', netPrecision: 'M' });
+    expect(kept()).toEqual([['x', 'LISTED']]);
+  });
+
+  it('forgets one that was unfavorited at the next refresh, so its page can still undo that', async () => {
+    await refresh(true);
+    setFavorite('LAUNCH', 'x', 'Lost', false);
+    expect(getState().kept).toHaveLength(1);
+    await refresh(true);
+    expect(getState().kept).toEqual([]);
+  });
+
+  it('survives damaged records, keeping the good ones and the names of the rest', () => {
+    const good = { launch: x({ id: 'good' }), seenAt: 5, listed: true };
+    setFavorite('LAUNCH', 'good', 'Good', true);
+    localStorage.setItem('spacewatch.kept', JSON.stringify([null, 3, { launch: { id: 'x' } }, good]));
+    localStorage.setItem('spacewatch.launches', JSON.stringify([launch()]));
+    localStorage.setItem('spacewatch.schedule', '{"updated":"x"}');
+    reloadFromStorage();
+    expect(getState().kept).toMatchObject([{ launch: { id: 'good' }, seenAt: 5 }, { launch: { id: 'x', missionName: 'Lost', net: 0 } }]);
+    expect(getState().schedule).toBeNull();
+  });
+
+  it('starts despite damaged favorites, and names what it can', () => {
+    localStorage.setItem('spacewatch.launches', JSON.stringify([launch()]));
+    localStorage.setItem('spacewatch.favorites', JSON.stringify([null, 'x', { type: 'MOON', refId: 'x' }, { type: 'LAUNCH', refId: 'x', displayName: {} }]));
+    reloadFromStorage();
+    expect(getState().favorites).toHaveLength(1);
+    expect(getState().kept).toMatchObject([{ launch: { id: 'x', missionName: 'Untitled mission' } }]);
+  });
+
+  it("doesn't take a lost launch cache to mean every favorite is gone, and fetches again", async () => {
+    localStorage.setItem('spacewatch.launches', '{broken');
+    localStorage.setItem('spacewatch.lastRefresh', JSON.stringify(Date.now()));
+    reloadFromStorage();
+    expect(getState()).toMatchObject({ kept: [], lastRefresh: null });
+    list = [launchDto({ id: 'x' })];
+    await checkForUpdates();
+    expect(getState().kept).toEqual([]);
+    expect(asked).toEqual([API_URL]);
+  });
+
+  it('hears of other tabs, without disturbing anything worked out from the saved place', async () => {
+    startStoreListeners();
+    setPlace({ name: 'Orlando, FL', lat: 28.54, lon: -81.38 });
+    const { place } = getState();
+    localStorage.setItem('spacewatch.kept', JSON.stringify([{ launch: x({ id: 'theirs' }), seenAt: 5, listed: true }]));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'spacewatch.kept' }));
+    expect(getState().kept[0].launch.id).toBe('theirs');
+    expect(getState().place).toBe(place);
+  });
+
+  it('uses what another tab found instead of asking again', async () => {
+    await refresh(true);
+    localStorage.setItem('spacewatch.kept', JSON.stringify([{ launch: x({ net: 5 }), seenAt: Date.now(), listed: true }]));
+    localStorage.setItem('spacewatch.schedule', JSON.stringify({ updated: Date.now(), checkedAt: Date.now(), launches: [] }));
+    asked = [];
+    await refreshSchedule();
+    expect(asked).toEqual([]);
+    expect(getState().kept[0].launch.net).toBe(5);
   });
 });

@@ -15,7 +15,8 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
   site, region, date/time, launch window, orbit, weather odds, booster landing, latest schedule
   update, what went wrong if it failed, mission description, and a mission/webcast link when one is reachable. Missing fields are hidden, not shown as "N/A".
 - **Favorites** — launches, rockets, providers, launch sites, and states/countries. An entity
-  favorite is a live filter: it matches launches added later, not just today's.
+  favorite is a live filter: it matches launches added later, not just today's. A favorite launch that's
+  put off for months or dropped stays, saying how old its date is instead of counting down.
 - **Jellyfish candidates** — add a location and Favorites fills an automatic category with launches
   whose plume should catch the sun while your sky is dark: when to look, which way, and how high.
   When there are none it says why. Each one gets reminders (24 h, 1 h, 15 min).
@@ -61,8 +62,8 @@ states.
 tracked launch with the saved copy. In the last 24 hours a shift of 5 minutes counts; before that it
 takes 30, and an "around 2 PM" time has to move by an hour. Smaller shifts stay quiet but add up.
 Dates known only by day, month, or quarter are compared as whole periods, and gaining or losing a
-set time or date counts too. Launches that have flown are left alone, and one that slips out of the
-API's next 30 simply disappears, because nothing says where it went. The alert replaces any reminder
+set time or date counts too. Launches that have flown are left alone. One that slips out of the API's next 30 is
+heard of again only if it's a [favorite itself](#how-favorite-launches-are-kept). The alert replaces any reminder
 due at that moment, and more than two changes arrive as one.
 
 A calendar event has its own alarms, so it's the one reminder that
@@ -143,6 +144,7 @@ src/
   config.ts          CACHE_TTL_HOURS, API URL, SUPPORT_OPTIONS — the knobs
   domain.ts          Launch/Favorite types, status mapping, countdown, regions, API mapping (pure)
   results.ts         How launches ended: reading the published file, and filling in saved launches (pure)
+  kept.ts            Favorite launches that dropped out of the next 30: what's known, and the words for it (pure)
   store.ts           App state, localStorage persistence, cross-tab sync, cache/refresh rules
   jellyfish.ts       Which launches light up the sky from a place, and why others don't (pure)
   location.ts        Place lookup and device location
@@ -166,7 +168,7 @@ src/
 ```
 
 **Storage.** Everything lives in `localStorage` under `spacewatch.*` keys: launches, last-refresh
-time, launch results, favorites, settings, saved place, the latest cloud forecast (if turned on), sent-reminder records, the last known times of launches
+time, launch results, favorites, the last details of favorite launches that dropped out of the next 30, the brief schedule used to look them up, settings, saved place, the latest cloud forecast (if turned on), sent-reminder records, the last known times of launches
 that shifted slightly, and upcoming passes added to a calendar. Each slice is its own key so a corrupt cache
 can't take favorites with it. IndexedDB would be overkill for ~30 launches.
 
@@ -209,6 +211,27 @@ replaced each time). If Launch Library turns it away or the answer looks wrong, 
   settles which copy of a launch is newer.
 - **Nothing depends on it.** Without the file, a launch says "Unknown" once it's off the schedule.
   GitHub pauses scheduled workflows after 60 days without repository activity.
+
+## How favorite launches are kept
+
+The app follows the next 30 launches, so one that's put off for months or dropped is gone from its list. If you
+favorited that launch itself, its last known details are kept on the device (`spacewatch.kept`), apart from the launches
+the app follows, so it gets no countdown or reminders and appears only in Favorites and on its own page.
+
+The same workflow writes `schedule.json` on the `launch-data` branch from the two lists it already has: the id, time,
+status, and last change of the next 100 launches and the last 30 to fly, about 15 KB. With it a favorite says one of:
+
+- **"As of Dec 24"** with its new date. If that's a change worth an alert, it comes then, and not again when the launch
+  returns to the next 30.
+- **"Not listed as of Dec 24"** with the date it had. It may have been dropped, or put off beyond the next 100.
+- **"Not in the next 30 launches"** with the date it had, when the file hasn't been read or is older than the last sighting.
+- How it ended, if it flew.
+
+The file is read only while a favorite is missing, at most every 6 hours (`SCHEDULE_TTL_HOURS`), or 2 while waiting for one
+made since it went missing. Open tabs share one request, a failure is quiet and waits 10 minutes, and GitHub isn't told which launch it's for.
+
+A favorite launch goes away by itself only once it's known to have flown over 30 days ago (`FLOWN_FAVORITE_DAYS`). Otherwise it
+stays until you remove it. One that went missing before version 1.13 has only its name, until the file has more.
 
 ## How the launch calendars work
 
@@ -262,7 +285,7 @@ npm run check      # all of the above plus the build — what CI runs
 
 - Unit tests cover countdown math, status mapping, API mapping (missing/malformed fields),
   sorting/filtering, cache merge/retention, refresh rules and every failure mode, launch results and calendars, favorites
-  persistence, reminder scheduling, launch time changes, cloud forecasts, and routing.
+  persistence, favorite launches that drop off the schedule, reminder scheduling, launch time changes, cloud forecasts, and routing.
 - **Every component in `src/components/` has its own test file.** Add one in the same change as
   the component.
 - Playwright covers startup, navigation and deep links, mobile and desktop layouts, favorites
@@ -298,7 +321,7 @@ protected and only the maintainer merges.
 SpaceWatch stores everything on your device, in your browser. It collects no personal
 information, has no analytics or tracking, and needs no account. The only network requests are
 for public launch-schedule data and launch photos from The Space Devs, public launch results (from GitHub) when a
-saved launch is missing how it ended, public satellite orbits (from GitHub) when you open the globe, a check that a launch's webcast link works when you open that launch (sent to
+saved launch is missing how it ended, a public list of launches (from GitHub) when a favorite launch is no longer among the next 30, public satellite orbits (from GitHub) when you open the globe, a check that a launch's webcast link works when you open that launch (sent to
 the site hosting it, such as YouTube), a place lookup with
 Open-Meteo (or OpenStreetMap, for street addresses) when you submit the location form, and the cloud forecast if you turn it on.
 

@@ -1,6 +1,6 @@
 /**
  * Fetches how recent launches ended and which are coming up from Launch Library, and writes the small
- * file the app reads and the calendars people subscribe to. Two requests a run.
+ * files the app reads and the calendars people subscribe to. Two requests a run.
  * Run by .github/workflows/launches.yml, which publishes the directory on the launch-data branch:
  *   node scripts/launches.mjs <directory>
  *
@@ -27,26 +27,41 @@ const MIN_LAUNCHES = 10;
 const MAX_REASON = 500;
 const FINAL = new Set(['Success', 'Failure', 'Partial Failure']);
 
+/** What the app is told about a launch, or null for a record it couldn't use. */
+function mapLaunch(l) {
+  const net = Date.parse(l?.net);
+  if (typeof l?.id !== 'string' || !Number.isFinite(net)) return null;
+  const status = text(l.status?.abbrev);
+  const reason = FINAL.has(status) && status !== 'Success' ? text(l.failreason) ?? '' : '';
+  return {
+    id: l.id,
+    status,
+    net,
+    precision: l.net_precision?.abbrev ?? null,
+    // Launch Library's own time for this version of the record, so the app can tell which copy is newer.
+    changed: Date.parse(l.last_updated) || null,
+    ...(reason && { reason: reason.length > MAX_REASON ? `${reason.slice(0, MAX_REASON - 1).trimEnd()}…` : reason }),
+  };
+}
+
 export function mapResults(body, now) {
   if (!Array.isArray(body?.results) || body.results.length < MIN_LAUNCHES) throw new Error('Not the list of recent launches');
   const launches = body.results
-    .filter((l) => typeof l?.id === 'string' && FINAL.has(l.status?.abbrev))
-    .map((l) => {
-      const reason = l.status.abbrev !== 'Success' && typeof l.failreason === 'string' ? l.failreason.trim() : '';
-      return {
-        id: l.id,
-        status: l.status.abbrev,
-        net: Date.parse(l.net),
-        precision: l.net_precision?.abbrev ?? null,
-        // Launch Library's own time for this version of the record, so the app can tell which copy is newer.
-        changed: Date.parse(l.last_updated) || null,
-        ...(reason && { reason: reason.length > MAX_REASON ? `${reason.slice(0, MAX_REASON - 1).trimEnd()}…` : reason }),
-      };
-    })
-    .filter((l) => l.net <= now && now - l.net < KEEP);
+    .map(mapLaunch)
+    .filter((l) => l && FINAL.has(l.status) && l.net <= now && now - l.net < KEEP);
   // There's never been a fortnight without a launch since long before this app.
   if (!launches.length) throw new Error('No finished launches in the last two weeks');
   return launches;
+}
+
+/**
+ * Every launch in either list, so the app can tell a favorite that moved from one that's gone. Those
+ * that flew are carried over from the saved file when the list of them couldn't be had.
+ */
+export function mapSchedule(upcoming, previous, saved = []) {
+  const flown = previous ? previous.results.map(mapLaunch) : saved.filter((l) => FINAL.has(l.status));
+  const launches = new Map([...flown, ...upcoming.results.map(mapLaunch)].filter(Boolean).map((l) => [l.id, l]));
+  return [...launches.values()].sort((a, b) => a.net - b.net);
 }
 
 /** Hundreds are always planned, so a short list is a broken one. */
@@ -191,9 +206,13 @@ export async function main(dir) {
   };
 
   let previous = null;
+  // The same two lists, once they've passed the checks below: only those may say what's on the schedule.
+  let flown = null;
+  let planned = null;
   await publish('results.json', async () => {
     previous = await get(PREVIOUS);
     const launches = mapResults(previous, now);
+    flown = previous;
     console.log(`${launches.length} results`);
     return { 'results.json': `${JSON.stringify({ updated: now, launches })}\n` };
   });
@@ -203,6 +222,7 @@ export async function main(dir) {
     const saved = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { providers: {}, launches: [] };
     const upcoming = await get(UPCOMING);
     const launches = updateEvents(saved.launches, upcoming, previous, now);
+    planned = upcoming;
     const providers = { ...saved.providers };
     for (const l of [...(previous?.results ?? []), ...upcoming.results]) {
       const { id, name } = l?.launch_service_provider ?? {};
@@ -217,6 +237,15 @@ export async function main(dir) {
       'launches.ics': feed('Rocket launches', launches),
       'calendar.json': `${JSON.stringify({ updated: now, providers, launches })}\n`,
     };
+  });
+
+  await publish('schedule.json', () => {
+    if (!planned) throw new Error('No new list of upcoming launches');
+    const path = join(dir, 'schedule.json');
+    const saved = !flown && existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).launches : [];
+    const launches = mapSchedule(planned, flown, saved);
+    console.log(`${launches.length} launches on the schedule`);
+    return { 'schedule.json': `${JSON.stringify({ updated: now, launches })}\n` };
   });
 }
 
