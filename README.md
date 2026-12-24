@@ -241,14 +241,14 @@ stays until you remove it. One that went missing before version 1.13 has only it
 
 The app can't tell anyone but the person using it, so [a third workflow](.github/workflows/freshness.yml) runs
 `scripts/freshness.mjs`, which reads the time inside each published file. If one is too old, missing, or damaged, it opens an
-issue saying what stopped, for how long, and what to do, which GitHub emails to the repository's owner unless they've turned
-that off. There's one issue at a time: it isn't repeated while open, gets a comment if something else stops too, and closes by itself once
+issue saying what stopped, for how long, and what to do, and assigns it to the repository's owner, so GitHub notifies them even if
+they don't watch the repository (by email, if they have that on). There's one issue at a time: it isn't repeated while open, gets a comment if something else stops too, and closes by itself once
 everything is current.
 
 - **What it goes by.** The files, not whether runs passed, because a run that can't download anything keeps the old files and passes.
-- **How old is too old.** Two days. Orbits are due every 12 hours and launch data every 2, but GitHub has started runs
-  over 7 hours late and sometimes drops them; two days means at least three orbit runs in a row went missing, and is still a day before the
-  app mentions it. Recent launches on the globe get four, because they also need Launch Library, which often turns GitHub's shared machines away.
+- **How old is too old.** Two days for orbits and 12 hours for launch data. Orbits are due every 12 hours and launch data every 2,
+  but GitHub has started runs over 7 hours late and sometimes drops them. Two days means at least three orbit runs in a row went missing,
+  and is still a day before the app mentions it. Launch data gets less time because subscribed calendars follow delays through it. Recent launches on the globe get four, because they also need Launch Library, which often turns GitHub's shared machines away.
 - **When it checks.** After every run of the other two workflows, on every push to `master`, and four times a day from
   [a schedule of its own](.github/workflows/freshness-schedule.yml). So either data workflow stopping is noticed by the other, and both stopping by the schedule.
 - **What it can't catch.** If GitHub pauses every schedule at once, as it may after 60 days without repository activity, nothing runs until

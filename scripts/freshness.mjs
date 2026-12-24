@@ -1,6 +1,6 @@
 /**
- * Checks that the data the app reads is still being published, and says so in a GitHub issue, which
- * GitHub emails to the repository's owner. Run by .github/workflows/freshness.yml:
+ * Checks that the data the app reads is still being published, and says so in a GitHub issue assigned to
+ * the repository's owner. Run by .github/workflows/freshness.yml:
  *   node scripts/freshness.mjs <orbit-data directory> <launch-data directory>
  * Without GITHUB_TOKEN and GITHUB_REPOSITORY it only prints what it found.
  *
@@ -18,6 +18,8 @@ const HOUR = 3_600_000;
  * day before the app tells people its orbits are old (ORBITS_OLD_DAYS).
  */
 const TOO_OLD = 48 * HOUR;
+/** Calendars follow launch delays through these, so they get less time: still five runs in a row missing. */
+const TOO_OLD_LAUNCHES = 12 * HOUR;
 /** Recent launches also need Launch Library, which often turns GitHub's shared machines away. */
 const TOO_OLD_RECENT = 96 * HOUR;
 /** A time from the future would look fresh forever. */
@@ -31,9 +33,9 @@ export const DATA_SETS = [
   { file: 'active.json', what: 'Every other working satellite', from: ORBITS, limit: TOO_OLD },
   { file: 'debris.json', what: 'Debris', from: ORBITS, limit: TOO_OLD },
   { file: 'recent.json', what: 'Recent launches on the globe', from: ORBITS, limit: TOO_OLD_RECENT },
-  { file: 'results.json', what: 'How launches ended', from: LAUNCHES, limit: TOO_OLD },
-  { file: 'schedule.json', what: 'The brief schedule, for favorites that dropped off the list', from: LAUNCHES, limit: TOO_OLD },
-  { file: 'calendar.json', what: 'The calendars people subscribe to', from: LAUNCHES, limit: TOO_OLD },
+  { file: 'results.json', what: 'How launches ended', from: LAUNCHES, limit: TOO_OLD_LAUNCHES },
+  { file: 'schedule.json', what: 'The brief schedule, for favorites that dropped off the list', from: LAUNCHES, limit: TOO_OLD_LAUNCHES },
+  { file: 'calendar.json', what: 'The calendars people subscribe to', from: LAUNCHES, limit: TOO_OLD_LAUNCHES },
 ];
 
 /** The time each file says it was made, or null for one that's missing or damaged. */
@@ -147,7 +149,11 @@ export async function report({ updated, now, repo, token, fetcher = fetch, log =
   }
 
   if (!open.length) {
-    const { number } = await api('POST', '', { title: TITLE, body: issueBody(stale, updated, now, repo) });
+    const { number } = await api('POST', '', {
+      title: TITLE, body: issueBody(stale, updated, now, repo),
+      // GitHub tells someone about an issue assigned to them even if they don't watch the repository.
+      assignees: [repo.split('/')[0]],
+    });
     return log(`Opened #${number}`);
   }
 

@@ -10,6 +10,8 @@ const NOW = Date.parse('2026-12-24T18:00:00Z');
 const REPO = 'matthbish/spacewatch-web';
 const BOT = { login: 'github-actions[bot]' };
 const all = (hours) => Object.fromEntries(DATA_SETS.map(({ file }) => [file, NOW - hours * HOUR]));
+const LAUNCH_FILES = ['results.json', 'schedule.json', 'calendar.json'];
+const launches = (hours) => Object.fromEntries(LAUNCH_FILES.map((file) => [file, NOW - hours * HOUR]));
 const stale = (updated) => findStale(updated, NOW).map((s) => s.file);
 
 /** Enough of GitHub's issues to act on, which remembers what it's told. */
@@ -43,8 +45,11 @@ describe('what counts as old', () => {
   it('leaves room for runs that are late, dropped, or turned away', () => {
     expect(stale(all(0))).toEqual([]);
     // Two orbit runs dropped, and the third 7 hours late.
-    expect(stale(all(12 + 24 + 7))).toEqual([]);
-    expect(stale(all(48))).toEqual([]);
+    expect(stale({ ...all(12 + 24 + 7), ...launches(1) })).toEqual([]);
+    expect(stale({ ...all(48), ...launches(12) })).toEqual([]);
+    // A launch run dropped, and the next 7 hours late.
+    expect(stale({ ...all(1), ...launches(2 + 2 + 7) })).toEqual([]);
+    expect(stale({ ...all(1), ...launches(12.1) })).toEqual(LAUNCH_FILES);
     expect(stale(all(48.1))).toEqual(DATA_SETS.map((s) => s.file).filter((f) => f !== 'recent.json'));
     expect(stale(all(96.1))).toHaveLength(DATA_SETS.length);
   });
@@ -121,7 +126,7 @@ describe('telling GitHub', () => {
     // One of the two sources recovers.
     await run(github, { ...all(1), 'results.json': NOW - 60 * HOUR });
     expect(github.writes).toEqual(['POST ']);
-    expect(github.issues[0].title).toBe('Published data has stopped updating');
+    expect(github.issues[0]).toMatchObject({ title: 'Published data has stopped updating', assignees: ['matthbish'] });
     await run(github, all(1));
     await run(github, all(1));
     expect(github.issues.map((i) => i.state)).toEqual(['closed']);
