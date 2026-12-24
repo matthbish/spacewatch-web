@@ -37,6 +37,10 @@ export interface Launch {
   id: string;
   missionName: string;
   status: LaunchStatus;
+  /** Why it failed, in Launch Library's words. Caches from before this was kept lack it. */
+  failureReason?: string | null;
+  /** When Launch Library last changed its record, which tells two copies of a launch apart. Also lacking in old caches. */
+  updatedAt?: number | null;
   /** Epoch millis. */
   net: number;
   /** The clock time is firm to the minute. */
@@ -160,11 +164,19 @@ export const hasPassed = (launch: Launch, now: number) => isFinal(launch.status)
 /** The scheduled moment has come, whether or not the launch went. */
 export const timeReached = (launch: Launch, now: number) => hasClockTime(launch) && launch.net <= now;
 
+const dueAt = (launch: Launch) => (hasClockTime(launch) ? launch.net : netDeadline(launch));
+const isKept = (launch: Launch, now: number) => launch.net >= now - LAUNCH_HISTORY_RETENTION_HOURS * HOUR;
+
 /** Past its time with no result yet, and recent enough that the API, which lists a launch for a day afterwards, may still post one. */
-export function awaitingResult(launch: Launch, now: number): boolean {
-  const due = hasClockTime(launch) ? launch.net : netDeadline(launch);
-  return !isFinal(launch.status) && due <= now && now - due < 24 * HOUR;
+export function awaitingResult(launch: Launch, now: number, withinHours = 24): boolean {
+  const due = dueAt(launch);
+  return !isFinal(launch.status) && due <= now && now - due < withinHours * HOUR;
 }
+
+/** Flown, or meant to have, with no word on how it ended, for as long as it's kept. */
+export const lacksResult = (launch: Launch, now: number) =>
+  !isFinal(launch.status) && dueAt(launch) <= now && isKept(launch, now);
+
 export const isSoon = (launch: Launch, now: number) => !hasPassed(launch, now) && hasClockTime(launch) && launch.net - now <= 24 * HOUR;
 
 export type NetChange = 'DELAYED' | 'MOVED_UP' | 'TIME_SET' | 'DATE_SET' | 'TIME_UNSET' | 'DATE_UNSET';
@@ -279,9 +291,8 @@ export const timelineLaunches = (upcoming: Launch[], recent: Launch[], showRecen
  */
 export function mergeLaunches(cached: Launch[], fetched: Launch[], now: number): Launch[] {
   const keep = new Set(fetched.map((l) => l.id));
-  const cutoff = now - LAUNCH_HISTORY_RETENTION_HOURS * HOUR;
-  const survivors = cached.filter((l) => !keep.has(l.id) && hasPassed(l, now) && l.net >= cutoff)
-    // The API won't mention these again, so "Go" would stand forever.
+  const survivors = cached.filter((l) => !keep.has(l.id) && hasPassed(l, now) && isKept(l, now))
+    // The API won't mention these again, and "Go" would stand until the published results name them, if they ever do.
     .map((l) => (isFinal(l.status) || NOT_YET_FLOWN.has(l.status) ? l : { ...l, status: 'UNKNOWN' as const }));
   return [...fetched, ...survivors].sort(byNet);
 }
@@ -318,6 +329,12 @@ function mapLatestUpdate(raw: unknown): Launch['latestUpdate'] {
   }, null);
 }
 
+/** A launch's time as the app keeps it, from Launch Library's time and precision code. */
+export function netFields(net: number, precisionCode: string | null): Pick<Launch, 'net' | 'netIsPrecise' | 'netPrecision'> {
+  const netPrecision = precisionCode?.toUpperCase() ?? null;
+  return { net, netIsPrecise: netPrecision ? netPrecision === 'SEC' || netPrecision === 'MIN' : true, netPrecision };
+}
+
 /**
  * Maps one raw Launch Library 2 result. Every field is optional so an upstream schema change
  * degrades one field instead of failing the whole response; only a missing id drops the entry.
@@ -331,7 +348,6 @@ export function mapLaunchDto(raw: unknown): Launch | null {
   const provider = obj(dto.launch_service_provider);
   const pad = obj(dto.pad);
   const location = obj(pad?.location);
-  const precision = str(obj(dto.net_precision)?.abbrev)?.toUpperCase() ?? null;
   const orbit = obj(mission?.orbit);
   const parsedNet = Date.parse(str(dto.net) ?? '');
   // 2.3.0 renamed vidURLs to vid_urls and moved country_code under country; both spellings are
@@ -349,9 +365,9 @@ export function mapLaunchDto(raw: unknown): Launch | null {
     id,
     missionName: str(mission?.name) ?? str(dto.name) ?? 'Untitled mission',
     status: statusFromAbbrev(str(obj(dto.status)?.abbrev)),
-    net: Number.isNaN(parsedNet) ? 0 : parsedNet,
-    netIsPrecise: precision ? precision === 'SEC' || precision === 'MIN' : true,
-    netPrecision: precision,
+    failureReason: str(dto.failreason),
+    updatedAt: time(dto.last_updated),
+    ...netFields(Number.isNaN(parsedNet) ? 0 : parsedNet, str(obj(dto.net_precision)?.abbrev)),
     windowStart: time(dto.window_start),
     windowEnd: time(dto.window_end),
     // rocket.configuration.id is the reusable rocket type ("Falcon 9 Block 5") shared across

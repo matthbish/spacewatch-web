@@ -4,7 +4,7 @@ import {
   netChange,
   launchMatchesEntity, mapLaunchDto, mapLaunchesResponse, mergeLaunches, recentlyLaunched, statusFromAbbrev,
   timelineLaunches, upcomingOnly,
-  awaitingResult, isFinal, timeReached, zeroLabel,
+  awaitingResult, isFinal, lacksResult, timeReached, zeroLabel,
 } from './domain';
 import { HOUR, launch, launchDto } from './test-fixtures';
 
@@ -135,6 +135,28 @@ describe('a launch whose result never arrived', () => {
     expect(awaitingResult(launch({ net: now + HOUR }), now)).toBe(false);
     expect(awaitingResult(launch({ net: now - 36 * HOUR, netPrecision: 'DAY' }), now)).toBe(true);
   });
+});
+
+describe('a launch missing its result', () => {
+  const now = Date.now();
+  it('is one past its time, for as long as it is kept', () => {
+    expect(lacksResult(launch({ net: now - HOUR }), now)).toBe(true);
+    expect(lacksResult(launch({ net: now - 160 * HOUR, status: 'UNKNOWN' }), now)).toBe(true);
+    expect(lacksResult(launch({ net: now - 169 * HOUR, status: 'UNKNOWN' }), now)).toBe(false);
+    expect(lacksResult(launch({ net: now - HOUR, status: 'FAILURE' }), now)).toBe(false);
+    expect(lacksResult(launch({ net: now + HOUR }), now)).toBe(false);
+    expect(lacksResult(launch({ net: now - 12 * HOUR, netPrecision: 'DAY' }), now)).toBe(false);
+    expect(lacksResult(launch({ net: 0 }), now)).toBe(false);
+  });
+  it('is watched closely only for the hours asked', () => {
+    expect(awaitingResult(launch({ net: now - 2 * HOUR }), now, 3)).toBe(true);
+    expect(awaitingResult(launch({ net: now - 4 * HOUR }), now, 3)).toBe(false);
+  });
+});
+
+it('reads why a launch failed and when its record changed', () => {
+  expect(mapLaunchDto({ id: '1', failreason: 'Lost thrust.', last_updated: '2026-12-23T23:38:57Z' })).toMatchObject({ failureReason: 'Lost thrust.', updatedAt: Date.parse('2026-12-23T23:38:57Z') });
+  expect(mapLaunchDto({ id: '1', failreason: '' })).toMatchObject({ failureReason: null, updatedAt: null });
 });
 
 describe('a held countdown', () => {

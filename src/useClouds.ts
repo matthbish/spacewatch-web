@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { type CloudForecast, isFor, isFresh, isSoonEnough, readForecast, roughly, usable } from './clouds';
 import { CLOUD_AHEAD_HOURS, CLOUD_FORECAST_URL, CLOUD_KEEP_HOURS, RETRY_AFTER_FAILURE_MINUTES } from './config';
 import type { Place } from './jellyfish';
+import { inOneTab } from './platform';
 import { getState, reloadClouds, setState, useNow, useStore } from './store';
 
 const TIMEOUT_MS = 12_000;
@@ -43,7 +44,7 @@ export async function refreshClouds(): Promise<void> {
   const mine = asking = { place, stop };
   const timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
   try {
-    await inOneTab(stop.signal, async () => {
+    await inOneTab('spacewatch.clouds', stop.signal, async () => {
       // The tab that went first may have just saved one.
       reloadClouds();
       if (!isWanted(place) || !isDue(Date.now())) return;
@@ -63,9 +64,6 @@ export async function refreshClouds(): Promise<void> {
     if (asking === mine) asking = null;
   }
 }
-
-const inOneTab = (signal: AbortSignal, work: () => Promise<void>): Promise<void> =>
-  navigator.locks ? navigator.locks.request('spacewatch.clouds', { signal }, work) : work();
 
 function useVisible(): boolean {
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');

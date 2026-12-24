@@ -10,6 +10,12 @@ export const CACHE_TTL_HOURS = 24;
  */
 export const NEAR_LAUNCH_TTL_HOURS = 3;
 
+/**
+ * How long after liftoff to keep a close eye on a launch, when a scrub or its outcome is likely to be
+ * posted. Later than that, the published results below usually say how it ended.
+ */
+export const WATCH_AFTER_LAUNCH_HOURS = 3;
+
 /** How long automatic refreshes hold off after a server error, so a rate limit isn't made worse. */
 export const RETRY_AFTER_FAILURE_MINUTES = 10;
 
@@ -21,6 +27,19 @@ export const RETRY_AFTER_FAILURE_MINUTES = 10;
 export const LAUNCH_HISTORY_RETENTION_HOURS = 24 * 7;
 
 export const API_URL = 'https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=30&mode=detailed';
+
+/**
+ * How recent launches ended, published every couple of hours by .github/workflows/launches.yml.
+ * Launch Library's upcoming list drops a launch about a day after it flies, often before it has a
+ * result, and asking for that directly would cost every device a second request.
+ */
+export const LAUNCH_RESULTS_URL = 'https://raw.githubusercontent.com/matthbish/spacewatch-web/launch-data/results.json';
+
+/** How often those are published, so a copy younger than this is still the latest. */
+export const RESULTS_TTL_HOURS = 2;
+
+/** How often to look for a new copy once one is due. GitHub's schedule often runs late. */
+export const RESULTS_RECHECK_MINUTES = 30;
 
 /** Open-Meteo's place search: cities and postal codes, with room for far more use than this gets. */
 export const PLACE_SEARCH_URL = 'https://geocoding-api.open-meteo.com/v1/search?count=20&language=en&format=json&name=';

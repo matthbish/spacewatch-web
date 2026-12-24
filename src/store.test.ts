@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_SETTINGS, MANUAL_REFRESH_MIN_MS, TTL_MS, getState, isCacheStale, isFavorite, refresh, refreshNow,
-  reloadFromStorage, setFavorite, setLaunchUpdateHandler, setNewLaunchHandler, setPlace, setState, updateSettings,
+  DEFAULT_SETTINGS, MANUAL_REFRESH_MIN_MS, TTL_MS, checkForUpdates, getState, isCacheStale, isFavorite, refresh, refreshNow, refreshResults,
+  reloadFromStorage, setFavorite, setLaunchUpdateHandler, setNewLaunchHandler, setPlace, setState, startStoreListeners, updateSettings,
 } from './store';
+import { API_URL, LAUNCH_RESULTS_URL } from './config';
 import { HOUR, launch, launchDto } from './test-fixtures';
 
 function setOnline(online: boolean) {
@@ -20,7 +21,7 @@ const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body),
 beforeEach(() => {
   localStorage.clear();
   reloadFromStorage();
-  setState({ refreshing: false, manualRefreshing: false, lastResult: null, online: true, toast: null }, false);
+  setState({ refreshing: false, manualRefreshing: false, lastResult: null, online: true, toast: null, resultsFailedAt: null }, false);
   setNewLaunchHandler(() => {});
   setLaunchUpdateHandler(() => {});
   setOnline(true);
@@ -204,6 +205,170 @@ describe('automatic refresh pacing', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     await refresh(true);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('watching a launch that just flew', () => {
+  it('checks every ten minutes at first, then every three hours, for a day', async () => {
+    const fetch = mockFetch(() => ok({ results: [] }));
+    const flew = (hoursAgo: number, ageHours: number) => setState({ launches: [launch({ net: Date.now() - hoursAgo * HOUR })], lastRefresh: Date.now() - ageHours * HOUR });
+    const asks = async () => { fetch.mockClear(); await refresh(); return fetch.mock.calls.length; };
+    flew(2, 0.2);
+    expect(await asks()).toBe(1);
+    flew(4, 0.2);
+    expect(await asks()).toBe(0);
+    flew(4, 3.1);
+    expect(await asks()).toBe(1);
+    flew(25, 3.1);
+    expect(await asks()).toBe(0);
+  });
+});
+
+describe('launch results', () => {
+  const flown = (over = {}) => launch({ id: 'x', status: 'UNKNOWN', net: Date.now() - 30 * HOUR, ...over });
+  const published = (over = {}, updated = Date.now() - HOUR) =>
+    ({ updated, launches: [{ id: 'x', status: 'Success', net: Date.now() - 29 * HOUR, precision: 'SEC', changed: Date.now() - 20 * HOUR, ...over }] });
+  function serve({ results = () => ok(published()), api = () => ok({ results: [launchDto()] }) }: { results?: () => Promise<Response>; api?: () => Promise<Response> } = {}) {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      asked.push(url === LAUNCH_RESULTS_URL ? 'results' : url === API_URL ? 'api' : url);
+      return url === LAUNCH_RESULTS_URL ? results() : api();
+    }));
+    return asked;
+  }
+  const status = (id = 'x') => getState().launches.find((l) => l.id === id)?.status;
+  const cached = (...launches: ReturnType<typeof launch>[]) => setState({ launches, lastRefresh: Date.now() - HOUR, results: null });
+
+  it('fills in a launch that left the schedule, and remembers', async () => {
+    cached(flown());
+    const asked = serve();
+    await refreshResults();
+    expect(asked).toEqual(['results']);
+    expect(status()).toBe('SUCCESS');
+    reloadFromStorage();
+    expect(status()).toBe('SUCCESS');
+    await refreshResults();
+    expect(asked).toHaveLength(1);
+  });
+
+  it('asks only when a launch is missing its result, and never offline', async () => {
+    const asked = serve();
+    cached(launch(), flown({ status: 'FAILURE' }), flown({ id: 'y', net: Date.now() - 200 * HOUR }));
+    await refreshResults();
+    cached(flown());
+    setOnline(false);
+    await refreshResults();
+    expect(asked).toEqual([]);
+    expect(getState().resultsFailedAt).toBeNull();
+  });
+
+  it('waits for the next published version, then checks every half hour until it comes', async () => {
+    cached(flown({ id: 'unlisted' }));
+    const asked = serve();
+    const have = async (updatedHoursAgo: number, checkedMinutesAgo: number) => {
+      asked.length = 0;
+      setState({ results: { updated: Date.now() - updatedHoursAgo * HOUR, checkedAt: Date.now() - checkedMinutesAgo * 60_000, launches: [] } });
+      await refreshResults();
+      return asked.length;
+    };
+    expect(await have(1.9, 100)).toBe(0);
+    expect(await have(2.1, 20)).toBe(0);
+    expect(await have(2.1, 40)).toBe(1);
+    // Saved while the device's clock was a year fast.
+    expect(await have(-9_000, -9_000 * 60)).toBe(1);
+  });
+
+  it.each([
+    ['missing', () => Promise.resolve(new Response('', { status: 404 }))],
+    ['garbled', () => Promise.resolve(new Response('<html>'))],
+    ['the wrong shape', () => ok({ launches: {} })],
+    ['unreachable', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('says nothing when the file is %s, and leaves it be for ten minutes', async (_, results) => {
+    cached(flown());
+    const before = getState().launches;
+    const asked = serve({ results });
+    await refreshResults();
+    await refreshResults();
+    expect(asked).toHaveLength(1);
+    expect(getState()).toMatchObject({ launches: before, results: null, lastResult: null, toast: null });
+    setState({ resultsFailedAt: Date.now() - 11 * 60_000 });
+    await refreshResults();
+    expect(asked).toHaveLength(2);
+  });
+
+  it('makes one request however many ask at once', async () => {
+    cached(flown());
+    const asked = serve();
+    await Promise.all([refreshResults(), refreshResults(), checkForUpdates()]);
+    expect(asked).toEqual(['results']);
+  });
+
+  it('uses what another tab just saved instead of asking again', async () => {
+    cached(flown());
+    const asked = serve();
+    localStorage.setItem('spacewatch.results', JSON.stringify({ updated: Date.now(), checkedAt: Date.now(), launches: [{ id: 'x', status: 'FAILURE', net: 1, precision: null, changed: null, reason: null }] }));
+    await refreshResults();
+    expect(asked).toEqual([]);
+    expect(status()).toBe('FAILURE');
+  });
+
+  it('keeps the newer file when an older copy is served', async () => {
+    cached(flown());
+    const saved = { updated: Date.now() - 3 * HOUR, checkedAt: Date.now() - HOUR, launches: [] };
+    setState({ results: saved });
+    serve({ results: () => ok(published({ status: 'Failure' }, Date.now() - 5 * HOUR)) });
+    await refreshResults();
+    expect(getState().results).toMatchObject({ updated: saved.updated, launches: [] });
+    expect(getState().results!.checkedAt).toBeGreaterThan(saved.checkedAt);
+  });
+
+  it('spares Launch Library a request the file can answer', async () => {
+    setState({ launches: [flown({ net: Date.now() - 2 * HOUR, status: 'GO' })], lastRefresh: Date.now() - HOUR, results: null });
+    const asked = serve();
+    await checkForUpdates();
+    expect(asked).toEqual(['results']);
+    expect(status()).toBe('SUCCESS');
+  });
+
+  it('refreshes an old schedule without waiting, then looks up what dropped off it', async () => {
+    setState({ launches: [flown({ status: 'GO' })], lastRefresh: Date.now() - 40 * HOUR, results: null });
+    const asked = serve();
+    await checkForUpdates();
+    expect(asked).toEqual(['api', 'results']);
+    expect(status()).toBe('SUCCESS');
+    expect(status('l1')).toBe('GO');
+  });
+
+  it('applies saved results to launches as they drop off, and brings none back', async () => {
+    cached(flown({ status: 'GO' }));
+    setState({ results: { updated: Date.now(), checkedAt: Date.now(), launches: ['x', 'pruned'].map((id) => ({ id, status: 'SUCCESS' as const, net: Date.now() - 29 * HOUR, precision: null, changed: null, reason: null })) } });
+    const asked = serve();
+    await refresh(true);
+    expect(asked).toEqual(['api']);
+    expect(getState().launches.map((l) => [l.id, l.status])).toEqual([['x', 'SUCCESS'], ['l1', 'GO']]);
+  });
+
+  it('follows the refresh button', async () => {
+    cached(flown());
+    const asked = serve();
+    await refreshNow();
+    await refreshResults();
+    expect(asked).toEqual(['api', 'results']);
+    expect(status()).toBe('SUCCESS');
+  });
+
+  it('tries again on reconnecting, and hears of other tabs', async () => {
+    startStoreListeners();
+    cached(flown());
+    setState({ resultsFailedAt: Date.now() });
+    const asked = serve();
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(status()).toBe('SUCCESS'));
+    expect(asked).toEqual(['results']);
+    cached(flown());
+    localStorage.setItem('spacewatch.results', JSON.stringify({ updated: 1, checkedAt: 2, launches: [{ id: 'x', status: 'PARTIAL_FAILURE', net: 1, precision: null, changed: null, reason: null }] }));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'spacewatch.results' }));
+    expect(status()).toBe('PARTIAL_FAILURE');
   });
 });
 

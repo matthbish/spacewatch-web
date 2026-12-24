@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { App } from './app';
 import { startInstallListeners } from './install';
 import { notifyNewLaunches, notifyTimeChanges, startReminderLoop } from './notifications';
-import { refresh, setLaunchUpdateHandler, setNewLaunchHandler, startStoreListeners } from './store';
+import { checkForUpdates, setLaunchUpdateHandler, setNewLaunchHandler, startStoreListeners } from './store';
 import './styles.css';
 
 setNewLaunchHandler(notifyNewLaunches);
@@ -10,7 +10,7 @@ setLaunchUpdateHandler(notifyTimeChanges);
 startStoreListeners();
 startReminderLoop();
 startInstallListeners();
-void refresh();
+void checkForUpdates();
 
 render(<App />, document.getElementById('app')!);
 
@@ -39,10 +39,10 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   });
 }
 
-// A tab left open next to a launch: refresh() itself decides whether anything is actually due.
-setInterval(() => void refresh(), 10 * 60_000);
+// A tab left open next to a launch: checkForUpdates() itself decides whether anything is actually due.
+setInterval(() => void checkForUpdates(), 10 * 60_000);
 
 // Coming back to a tab that sat in the background: pick up anything that went stale meanwhile.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') void refresh();
+  if (document.visibilityState === 'visible') void checkForUpdates();
 });

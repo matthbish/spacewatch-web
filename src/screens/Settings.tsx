@@ -220,7 +220,7 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
               {refreshing ? 'Refreshing…' : 'Refresh'}
             </button>
           </div>
-          <p class="hint">Cached data is refreshed automatically every {CACHE_TTL_HOURS} hours, or every {NEAR_LAUNCH_TTL_HOURS} when a launch is less than a day away.</p>
+          <p class="hint">Cached data is refreshed automatically every {CACHE_TTL_HOURS} hours, or every {NEAR_LAUNCH_TTL_HOURS} within a day of a launch.</p>
         </Section>
 
         <Section title="About">
@@ -244,7 +244,7 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
             SpaceWatch stores everything — favorites, settings, your location, and cached launches — locally in your browser on this
             device. It does not collect personal information, does not use analytics or tracking, and does not require
             an account. The only network requests it makes are to fetch public launch schedule data and launch photos
-            from The Space Devs, public satellite orbits from GitHub if you open the globe, a check that a launch's webcast link works when you
+            from The Space Devs, public launch results from GitHub when a saved launch is missing how it ended, public satellite orbits from GitHub if you open the globe, a check that a launch's webcast link works when you
             open that launch (sent to the site hosting it, such as YouTube), a place lookup with Open-Meteo or OpenStreetMap, only when you type a place and tap Find, and the cloud forecast, only if you turn it on.
             Your saved location is rounded to about a kilometer and stays on this device unless you turn on the cloud forecast. Then, when a
             screen shows something to see in the next {CLOUD_AHEAD_HOURS / 24} days, it's rounded again, to about 10 kilometers (6 miles), and sent to Open-Meteo to

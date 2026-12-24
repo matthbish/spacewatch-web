@@ -12,7 +12,7 @@ import { LaunchImage } from '../components/LaunchImage';
 import { MessageState } from '../components/MessageState';
 import { PageHeader } from '../components/PageHeader';
 import { StatusLabel } from '../components/StatusLabel';
-import { type Launch, deriveRegion, formatClock, formatLastUpdated, formatLaunchDateTimeCompact, formatNet, hasClockTime, hasPassed, timeReached, zeroLabel } from '../domain';
+import { type Launch, deriveRegion, formatClock, formatLastUpdated, formatLaunchDateTimeCompact, formatNet, hasClockTime, hasPassed, isFinal, timeReached, zeroLabel } from '../domain';
 import { Icon } from '../icons';
 import { type Place, activeSighting, jellyfishVerdict, whyNot } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
@@ -94,6 +94,8 @@ export function DetailScreen({ id }: { id: string }) {
   const passed = hasPassed(launch, now);
   const sighting = activeSighting(launch, s.place, now);
   const region = deriveRegion(launch.locationName, launch.countryCode);
+  // "GO for launch" isn't the latest once it's known how the launch ended.
+  const update = launch.latestUpdate && isFinal(launch.status) && launch.latestUpdate.at < launch.net ? null : launch.latestUpdate;
   const site = [launch.padName, launch.locationName].filter(Boolean).join(', ') || null;
 
   return (
@@ -141,6 +143,7 @@ export function DetailScreen({ id }: { id: string }) {
         <hr />
 
         <dl class="detail__rows">
+          <DetailRow label="What went wrong" value={launch.status === 'FAILURE' || launch.status === 'PARTIAL_FAILURE' ? launch.failureReason ?? null : null} />
           <DetailRow label="Rocket" value={launch.rocketName}
             href={launch.rocketId && launch.rocketName ? paths.entity('ROCKET', launch.rocketId, launch.rocketName) : undefined} />
           <DetailRow label="Provider" value={launch.providerName}
@@ -176,11 +179,11 @@ export function DetailScreen({ id }: { id: string }) {
           </>
         )}
 
-        {launch.latestUpdate && (
+        {update && (
           <section class="detail__about">
             <h2>Latest update</h2>
-            <p>{launch.latestUpdate.text}</p>
-            <p class="detail__updated">{formatLastUpdated(launch.latestUpdate.at)}</p>
+            <p>{update.text}</p>
+            <p class="detail__updated">{formatLastUpdated(update.at)}</p>
           </section>
         )}
 

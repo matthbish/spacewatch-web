@@ -9,10 +9,11 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
 
 - **Launches** — upcoming launches in chronological order with a live countdown (`T− 3d 4h 21m`,
   seconds under an hour out), quiet status label, and a thin-border "launching within 24 hours"
-  treatment. A history toggle weaves the last 72 hours of launches into the timeline.
+  treatment. A history toggle weaves the last 72 hours of launches into the timeline, with how each one
+  ended once that's known.
 - **Launch details** — a muted launch photo when the API has one, then rocket, provider, launch
   site, region, date/time, launch window, orbit, weather odds, booster landing, latest schedule
-  update, mission description, and a mission/webcast link when one is reachable. Missing fields are hidden, not shown as "N/A".
+  update, what went wrong if it failed, mission description, and a mission/webcast link when one is reachable. Missing fields are hidden, not shown as "N/A".
 - **Favorites** — launches, rockets, providers, launch sites, and states/countries. An entity
   favorite is a live filter: it matches launches added later, not just today's.
 - **Jellyfish candidates** — add a location and Favorites fills an automatic category with launches
@@ -138,6 +139,7 @@ globe, [satellite.js](https://github.com/shashwatak/satellite-js). No backend, n
 src/
   config.ts          CACHE_TTL_HOURS, API URL, SUPPORT_OPTIONS — the knobs
   domain.ts          Launch/Favorite types, status mapping, countdown, regions, API mapping (pure)
+  results.ts         How launches ended: reading the published file, and filling in saved launches (pure)
   store.ts           App state, localStorage persistence, cross-tab sync, cache/refresh rules
   jellyfish.ts       Which launches light up the sky from a place, and why others don't (pure)
   location.ts        Place lookup and device location
@@ -159,7 +161,7 @@ src/
 ```
 
 **Storage.** Everything lives in `localStorage` under `spacewatch.*` keys: launches, last-refresh
-time, favorites, settings, saved place, the latest cloud forecast (if turned on), sent-reminder records, the last known times of launches
+time, launch results, favorites, settings, saved place, the latest cloud forecast (if turned on), sent-reminder records, the last known times of launches
 that shifted slightly, and upcoming passes added to a calendar. Each slice is its own key so a corrupt cache
 can't take favorites with it. IndexedDB would be overkill for ~30 launches.
 
@@ -176,13 +178,32 @@ caching below. What each field is used for, and what's deliberately left out, is
 - `CACHE_TTL_HOURS` in [`src/config.ts`](src/config.ts) (default `24`) is the main TTL knob. Under a
   day before a launch, `NEAR_LAUNCH_TTL_HOURS` (default `3`) applies instead, because that's when
   times slip. Automatic refreshes pause for 10 minutes after a server error or rate limit.
-- Within the TTL, cached data is used with no request. Past it (or when a launch has lifted off
-  without a final status yet), the app refreshes when online.
+- Within the TTL, cached data is used with no request. Past it, the app refreshes when online. A launch
+  without a final status is checked on every 10 minutes for 3 hours after liftoff
+  (`WATCH_AFTER_LAUNCH_HOURS`), then every 3 hours for the rest of a day.
 - The cache is replaced only on success. Timeouts, rate limits (429), server errors, and
   malformed responses keep the old data and show a "Refresh failed" banner.
 - Offline or stale data is always labelled, with the last successful update time.
 - The service worker never caches API responses — only the app shell — so staleness is always
   decided by the app.
+
+## How launches get their results
+
+Launch Library's upcoming list drops a launch about a day after it flies, so a phone that wasn't
+opened in between never hears how it ended. [A workflow](.github/workflows/launches.yml) runs
+`scripts/launches.mjs` every two hours, which asks Launch Library once for the last 30 launches and
+publishes how those of the past two weeks ended, about 3 KB, on the `launch-data` branch (one commit,
+replaced each time). If Launch Library turns it away or the answer looks wrong, the previous file stays.
+
+- **Only when something's missing.** The app reads the file only if a saved launch is past its time with
+  no result, at most once per published version (`RESULTS_TTL_HOURS`), or every 30 minutes
+  (`RESULTS_RECHECK_MINUTES`) while a new version is late. Open tabs share one request, and after a
+  failure it waits 10 minutes.
+- **Filling in, not replacing.** Results only go to launches already saved. One that has a final status
+  keeps it, gaining at most the reason for a failure, and Launch Library's own "last updated" time
+  settles which copy of a launch is newer.
+- **Nothing depends on it.** Without the file, a launch says "Unknown" once it's off the schedule.
+  GitHub pauses scheduled workflows after 60 days without repository activity.
 
 ## Support SpaceWatch
 
@@ -212,7 +233,7 @@ npm run check      # all of the above plus the build — what CI runs
 ```
 
 - Unit tests cover countdown math, status mapping, API mapping (missing/malformed fields),
-  sorting/filtering, cache merge/retention, refresh rules and every failure mode, favorites
+  sorting/filtering, cache merge/retention, refresh rules and every failure mode, launch results, favorites
   persistence, reminder scheduling, launch time changes, cloud forecasts, and routing.
 - **Every component in `src/components/` has its own test file.** Add one in the same change as
   the component.
@@ -248,8 +269,8 @@ protected and only the maintainer merges.
 
 SpaceWatch stores everything on your device, in your browser. It collects no personal
 information, has no analytics or tracking, and needs no account. The only network requests are
-for public launch-schedule data and launch photos from The Space Devs, public satellite orbits (from GitHub) when
-you open the globe, a check that a launch's webcast link works when you open that launch (sent to
+for public launch-schedule data and launch photos from The Space Devs, public launch results (from GitHub) when a
+saved launch is missing how it ended, public satellite orbits (from GitHub) when you open the globe, a check that a launch's webcast link works when you open that launch (sent to
 the site hosting it, such as YouTube), a place lookup with
 Open-Meteo (or OpenStreetMap, for street addresses) when you submit the location form, and the cloud forecast if you turn it on.
 

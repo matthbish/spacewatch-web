@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'preact/hooks';
 import { type CloudForecast, isCloudForecast, isFor } from './clouds';
-import { API_URL, CACHE_TTL_HOURS, NEAR_LAUNCH_TTL_HOURS, RETRY_AFTER_FAILURE_MINUTES } from './config';
+import {
+  API_URL, CACHE_TTL_HOURS, LAUNCH_RESULTS_URL, NEAR_LAUNCH_TTL_HOURS, RESULTS_RECHECK_MINUTES, RESULTS_TTL_HOURS,
+  RETRY_AFTER_FAILURE_MINUTES, WATCH_AFTER_LAUNCH_HOURS,
+} from './config';
 import {
   type Favorite, type FavoriteType, type Launch, type RefreshResult,
-  awaitingResult, favoriteKey, isSoon, mapLaunchesResponse, mergeLaunches,
+  awaitingResult, favoriteKey, isSoon, lacksResult, mapLaunchesResponse, mergeLaunches,
 } from './domain';
 import type { Place } from './jellyfish';
+import { inOneTab } from './platform';
+import { type LaunchResults, applyResults, isLaunchResults, readResults } from './results';
 
 export type ThemeMode = 'SYSTEM' | 'LIGHT' | 'DARK';
 
@@ -41,6 +46,10 @@ export const DEFAULT_SETTINGS: Settings = {
 export interface State {
   launches: Launch[];
   lastRefresh: number | null;
+  /** The last published launch results, already applied to `launches`. */
+  results: LaunchResults | null;
+  /** When fetching those last failed, until it works or there's reason to expect better. */
+  resultsFailedAt: number | null;
   favorites: Favorite[];
   settings: Settings;
   /** Where the user watches from; only ever stored on this device. */
@@ -66,6 +75,7 @@ export interface State {
 const PERSISTED = {
   launches: 'spacewatch.launches',
   lastRefresh: 'spacewatch.lastRefresh',
+  results: 'spacewatch.results',
   favorites: 'spacewatch.favorites',
   settings: 'spacewatch.settings',
   place: 'spacewatch.place',
@@ -91,12 +101,15 @@ function isPlace(v: unknown): boolean {
 
 function loadPersisted(): Pick<State, PersistedKey> {
   const settings = read<Partial<Settings>>(PERSISTED.settings, (v) => !!v && typeof v === 'object', {});
-  const launches = read<Launch[]>(PERSISTED.launches, Array.isArray, []);
+  const results = read<LaunchResults | null>(PERSISTED.results, isLaunchResults, null);
+  // Another tab may have saved launches it fetched just before these results came in.
+  const launches = applyResults(read<Launch[]>(PERSISTED.launches, Array.isArray, []), results);
   // A cache saved by an older version is still shown, but counts as never refreshed so the next
   // load fetches the fields it lacks instead of waiting out the TTL.
   const outdated = launches.some((l) => !('imageUrl' in l) || !('padLat' in l));
   const saved = {
     launches,
+    results,
     lastRefresh: outdated ? null : read(PERSISTED.lastRefresh, (v) => typeof v === 'number', null),
     favorites: read(PERSISTED.favorites, Array.isArray, []),
     settings: { ...DEFAULT_SETTINGS, ...settings },
@@ -130,6 +143,7 @@ let state: State = {
   lastResult: null,
   toast: null,
   cloudsFailedAt: null,
+  resultsFailedAt: null,
 };
 const listeners = new Set<() => void>();
 
@@ -233,9 +247,13 @@ export const setLaunchUpdateHandler = (handler: LaunchUpdateHandler) => { onLaun
 let lastFailure = 0;
 let inFlight: Promise<RefreshResult> | null = null;
 
+const ageOf = (s: State, now: number) => (s.lastRefresh === null ? Infinity : now - s.lastRefresh);
+const isPastTtl = (s: State, now: number) =>
+  ageOf(s, now) > (s.launches.some((l) => isSoon(l, now) || awaitingResult(l, now)) ? NEAR_LAUNCH_TTL_HOURS * 3_600_000 : TTL_MS);
+
 /**
  * Fetches fresh data when forced, or when the cache is past the TTL (or holds a launch that has
- * already lifted off without a final status yet). The cache is only ever replaced on success —
+ * just lifted off without a final status yet). The cache is only ever replaced on success —
  * a failed refresh keeps the old data and reports why.
  */
 export function refresh(force = false): Promise<RefreshResult> {
@@ -245,12 +263,10 @@ export function refresh(force = false): Promise<RefreshResult> {
 
 async function doRefresh(force: boolean): Promise<RefreshResult> {
   const now = Date.now();
-  const age = state.lastRefresh === null ? Infinity : now - state.lastRefresh;
   const retryMs = RETRY_AFTER_FAILURE_MINUTES * 60_000;
   // Results can take a while to be posted; without a floor every glance at the app would ask again.
-  const hasUnresolvedPastLaunch = age > retryMs && state.launches.some((l) => awaitingResult(l, now));
-  const ttl = state.launches.some((l) => isSoon(l, now)) ? NEAR_LAUNCH_TTL_HOURS * 3_600_000 : TTL_MS;
-  const needed = force || hasUnresolvedPastLaunch || age > ttl;
+  const justFlew = ageOf(state, now) > retryMs && state.launches.some((l) => awaitingResult(l, now, WATCH_AFTER_LAUNCH_HOURS));
+  const needed = force || justFlew || isPastTtl(state, now);
   const last = state.lastResult;
   // A dropped connection is worth retrying as soon as there's a reason to; a struggling server isn't.
   const serverFailed = last?.kind === 'failed' && (last.reason === 'RATE_LIMITED' || last.reason === 'SERVER_ERROR');
@@ -268,7 +284,7 @@ async function doRefresh(force: boolean): Promise<RefreshResult> {
     const previousIds = new Set(state.launches.map((l) => l.id));
     const hadCache = previousIds.size > 0;
     onLaunchUpdate(state.launches, fetched);
-    setState({ launches: mergeLaunches(state.launches, fetched, refreshedAt), lastRefresh: refreshedAt });
+    setState({ launches: applyResults(mergeLaunches(state.launches, fetched, refreshedAt), state.results), lastRefresh: refreshedAt });
     // On a first-ever fetch everything is "new"; that's not news worth a notification.
     if (hadCache) onNewLaunches(fetched.filter((l) => !previousIds.has(l.id)));
     return finish({ kind: 'success' });
@@ -279,6 +295,70 @@ async function doRefresh(force: boolean): Promise<RefreshResult> {
     if (!navigator.onLine) return finish({ kind: 'offline' });
     return finish({ kind: 'failed', reason: 'UNKNOWN' });
   }
+}
+
+const RESULTS_TIMEOUT_MS = 10_000;
+
+function areResultsDue(now: number): boolean {
+  if (!state.launches.some((l) => lacksResult(l, now))) return false;
+  // Not just "older than": a device clock that has since been corrected mustn't stop this for hours.
+  const isRecent = (time: number, ms: number) => Math.abs(now - time) < ms;
+  if (state.resultsFailedAt !== null && isRecent(state.resultsFailedAt, RETRY_AFTER_FAILURE_MINUTES * 60_000)) return false;
+  return !state.results
+    || !(isRecent(state.results.updated, RESULTS_TTL_HOURS * 3_600_000) || isRecent(state.results.checkedAt, RESULTS_RECHECK_MINUTES * 60_000));
+}
+
+let resultsInFlight: Promise<void> | null = null;
+
+/**
+ * Looks up how saved launches ended, if any are missing that and there may be news. Fails quietly:
+ * those launches simply go on saying the result isn't known.
+ */
+export function refreshResults(): Promise<void> {
+  resultsInFlight ??= doRefreshResults().finally(() => { resultsInFlight = null; });
+  return resultsInFlight;
+}
+
+async function doRefreshResults(): Promise<void> {
+  if (!navigator.onLine || !areResultsDue(Date.now())) return;
+  const signal = AbortSignal.timeout(RESULTS_TIMEOUT_MS);
+  try {
+    await inOneTab('spacewatch.results', signal, async () => {
+      // The tab that went first may have just saved them.
+      reloadResults();
+      if (!areResultsDue(Date.now())) return;
+      const response = await fetch(LAUNCH_RESULTS_URL, { signal });
+      if (!response.ok) throw new Error(String(response.status));
+      const fetched = readResults(await response.json(), Date.now());
+      const saved = state.results;
+      // GitHub's servers don't all update at once, so a later answer can be an older copy.
+      keepResults(saved && saved.updated > fetched.updated ? { ...saved, checkedAt: fetched.checkedAt } : fetched);
+      setState({ resultsFailedAt: null }, false);
+    });
+  } catch {
+    if (navigator.onLine) setState({ resultsFailedAt: Date.now() }, false);
+  }
+}
+
+function keepResults(results: LaunchResults) {
+  const launches = applyResults(state.launches, results);
+  setState(launches === state.launches ? { results } : { results, launches });
+}
+
+function reloadResults() {
+  const { results } = loadPersisted();
+  if (results && results.checkedAt !== state.results?.checkedAt) setState({ results, launches: applyResults(state.launches, results) }, false);
+}
+
+/**
+ * The automatic check, on opening the app, coming back to it, and every few minutes. Results are
+ * looked up first when they could spare Launch Library a request, and again for launches a refresh
+ * has just found gone from the schedule.
+ */
+export async function checkForUpdates(): Promise<void> {
+  if (!isPastTtl(state, Date.now())) await refreshResults();
+  await refresh();
+  await refreshResults();
 }
 
 export const MANUAL_REFRESH_MIN_MS = 800;
@@ -293,6 +373,7 @@ export async function refreshNow(): Promise<void> {
   setState({ manualRefreshing: true }, false);
   const [result] = await Promise.all([refresh(true), new Promise((r) => setTimeout(r, MANUAL_REFRESH_MIN_MS))]);
   setState({ manualRefreshing: false }, false);
+  void refreshResults();
   showToast(
     result.kind === 'success' ? 'Launch data updated'
       : result.kind === 'offline' ? "You're offline — showing previously saved data"
@@ -309,12 +390,13 @@ function finish(result: RefreshResult): RefreshResult {
 /** Wires browser events that keep state honest: connectivity and other tabs' writes. */
 export function startStoreListeners() {
   window.addEventListener('online', () => {
-    setState({ online: true, cloudsFailedAt: null }, false);
-    void refresh();
+    setState({ online: true, cloudsFailedAt: null, resultsFailedAt: null }, false);
+    void checkForUpdates();
   });
   window.addEventListener('offline', () => setState({ online: false }, false));
   window.addEventListener('storage', (e) => {
     if (e.key === PERSISTED.clouds) reloadClouds();
+    else if (e.key === PERSISTED.results) reloadResults();
     else if (e.key === null || Object.values(PERSISTED).includes(e.key as never)) reloadFromStorage();
   });
 }
