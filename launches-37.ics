@@ -1,0 +1,27 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//SpaceWatch//EN
+NAME:Japan Aerospace Exploration Agency launches
+X-WR-CALNAME:Japan Aerospace Exploration Agency launches
+REFRESH-INTERVAL;VALUE=DURATION:PT2H
+X-PUBLISHED-TTL:PT2H
+BEGIN:VEVENT
+UID:feed_cb0c27fd-496c-4f74-aa04-9c0e5af33e3c@spacewatch-web
+DTSTAMP:20261224T145333Z
+LAST-MODIFIED:20261224T145333Z
+SEQUENCE:0
+DTSTART:20270201T033000Z
+DTEND:20270201T040000Z
+TRANSP:TRANSPARENT
+SUMMARY:Epsilon S · Demo Flight
+LOCATION:Uchinoura Space Center\, Japan
+DESCRIPTION:Launch times often change\, and calendar apps can take a day t
+ o catch up\, so check SpaceWatch first: https://matthbish.github.io/space
+ watch-web/#/launch/cb0c27fd-496c-4f74-aa04-9c0e5af33e3c
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Epsilon S · Demo Flight
+TRIGGER:-PT1H
+END:VALARM
+END:VEVENT
+END:VCALENDAR

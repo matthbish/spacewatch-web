@@ -1,0 +1,28 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//SpaceWatch//EN
+NAME:China Rocket Co. Ltd. launches
+X-WR-CALNAME:China Rocket Co. Ltd. launches
+REFRESH-INTERVAL;VALUE=DURATION:PT2H
+X-PUBLISHED-TTL:PT2H
+BEGIN:VEVENT
+UID:feed_fa12ae06-9a43-447b-836b-977e5a3fdc97@spacewatch-web
+DTSTAMP:20261224T145333Z
+LAST-MODIFIED:20261224T145333Z
+SEQUENCE:0
+DTSTART:20261227T005000Z
+DTEND:20261227T012000Z
+TRANSP:TRANSPARENT
+SUMMARY:Smart Dragon 3 · Geely Constellation Group 07?
+LOCATION:Haiyang Oriental Spaceport
+DESCRIPTION:The time is approximate. Launch times often change\, and calen
+ dar apps can take a day to catch up\, so check SpaceWatch first: https://
+ matthbish.github.io/spacewatch-web/#/launch/fa12ae06-9a43-447b-836b-977e5
+ a3fdc97
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Smart Dragon 3 · Geely Constellation Group 07?
+TRIGGER:-PT1H
+END:VALARM
+END:VEVENT
+END:VCALENDAR

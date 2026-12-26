@@ -1,0 +1,46 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//SpaceWatch//EN
+NAME:Mitsubishi Heavy Industries launches
+X-WR-CALNAME:Mitsubishi Heavy Industries launches
+REFRESH-INTERVAL;VALUE=DURATION:PT2H
+X-PUBLISHED-TTL:PT2H
+BEGIN:VEVENT
+UID:feed_21561fba-dc41-41b3-9d18-e13339fc3396@spacewatch-web
+DTSTAMP:20261224T145333Z
+LAST-MODIFIED:20261224T145333Z
+SEQUENCE:0
+DTSTART:20270110T230000Z
+DTEND:20270110T233000Z
+TRANSP:TRANSPARENT
+SUMMARY:H3-30 · IGS Optical Time Diversification 1
+LOCATION:Tanegashima Space Center\, Japan
+DESCRIPTION:Launch times often change\, and calendar apps can take a day t
+ o catch up\, so check SpaceWatch first: https://matthbish.github.io/space
+ watch-web/#/launch/21561fba-dc41-41b3-9d18-e13339fc3396
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:H3-30 · IGS Optical Time Diversification 1
+TRIGGER:-PT1H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:feed_2cbdca30-7ede-47c3-bc09-61edc815dfb8@spacewatch-web
+DTSTAMP:20261224T145333Z
+LAST-MODIFIED:20261224T145333Z
+SEQUENCE:0
+DTSTART:20270227T065000Z
+DTEND:20270227T072000Z
+TRANSP:TRANSPARENT
+SUMMARY:H3-22 · JSDF SDA satellite
+LOCATION:Tanegashima Space Center\, Japan
+DESCRIPTION:Launch times often change\, and calendar apps can take a day t
+ o catch up\, so check SpaceWatch first: https://matthbish.github.io/space
+ watch-web/#/launch/2cbdca30-7ede-47c3-bc09-61edc815dfb8
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:H3-22 · JSDF SDA satellite
+TRIGGER:-PT1H
+END:VALARM
+END:VEVENT
+END:VCALENDAR
