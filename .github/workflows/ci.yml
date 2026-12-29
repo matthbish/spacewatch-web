@@ -40,13 +40,19 @@ jobs:
           path: dist
 
   e2e:
-    name: e2e ${{ matrix.shard }}/${{ strategy.job-total }}
+    name: e2e ${{ matrix.name }}
     needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # The globe tests take most of the time, so they get most of the machines. Everything not
+        # in globe.spec.ts, including any new file, runs in the last part.
+        include:
+          - { name: globe 1, args: globe.spec.ts --shard=1/3 }
+          - { name: globe 2, args: globe.spec.ts --shard=2/3 }
+          - { name: globe 3, args: globe.spec.ts --shard=3/3 }
+          - { name: everything else, args: --grep-invert globe.spec.ts }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -59,11 +65,11 @@ jobs:
           name: dist
           path: dist
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: npm run e2e -- ${{ matrix.args }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report-${{ matrix.shard }}
+          name: playwright-report-${{ matrix.name }}
           path: |
             playwright-report/
             test-results/
