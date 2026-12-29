@@ -16,6 +16,7 @@ import { isPhone } from '../platform';
 import { paths } from '../router';
 import { dataStatus, getState, setPlace, showToast, useNow, useStore } from '../store';
 import { useClouds } from '../useClouds';
+import { about } from './about';
 import { describeAge, orbitsAreOld } from './age';
 import { Engine, HOME_DISTANCE, LAYER_STYLE, placePoint, startCamera } from './engine';
 import { LAYERS, ON_AT_FIRST, SPEEDS, searchNames, splitName } from './layers';
@@ -252,6 +253,7 @@ export function GlobeView() {
   // ---- What's selected ---------------------------------------------------------------------------
 
   const picked = selection?.kind === 'satellite' ? data[selection.layer] : undefined;
+  const pickedAbout = selection?.kind === 'satellite' && picked ? about(picked.name[selection.index], picked.id[selection.index]) : null;
   openNow.current = selection?.kind === 'satellite' && picked ? { layer: selection.layer, id: picked.id[selection.index], pass: selection.pass } : undefined;
   const pickedRec = useMemo(
     () => (selection?.kind === 'satellite' && picked ? toSatrec(picked, selection.index) : null), [selection, picked]);
@@ -534,6 +536,7 @@ export function GlobeView() {
         {!sheet && engine && selection?.kind === 'satellite' && picked && (
           <GlobePanel title={displayName(picked, selection.index)} subtitle={describeKind(selection.layer, picked.name[selection.index], picked.id[selection.index])}
             onClose={deselect} onHeight={onHeight}>
+            {pickedAbout && <p class="globe-copy">{pickedAbout}</p>}
             <SatelliteFacts key={`${picked.id[selection.index]}-${selection.pass?.start}`} engine={engine} elements={picked} updated={core?.updated} layer={selection.layer} index={selection.index} place={place} docked={selection.layer === 'stations' ? dockedNow(selection.index) : []} pass={selection.pass} />
           </GlobePanel>
         )}

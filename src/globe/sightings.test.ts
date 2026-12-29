@@ -18,7 +18,7 @@ it('looks for stations and bright satellites, not what is docked or too small to
   expect(names).not.toContain('SOYUZ-MS 29');
   expect(names).not.toContain('ISS (NAUKA)');
   expect(elements.id).toHaveLength(list.length);
-  expect(new Set(list.map(shortName))).toEqual(new Set(['ISS', 'Tiangong', 'Hubble Space Telescope', 'ATLAS CENTAUR 2', 'OAO 2', 'COSMOS 1833', 'Rocket stage']));
+  expect(new Set(list.map(shortName))).toEqual(new Set(['ISS', 'Tiangong', 'Hubble Space Telescope', 'OAO 2', 'COSMOS 1833', 'Rocket stage']));
   expect(visibleToEye('stations', 'KNACKSAT-2', 1)).toBe(false);
   expect(visibleToEye('stations', 'CREW DRAGON 13', 1)).toBe(true);
   expect(visibleToEye('starlink', 'STARLINK-1', 1)).toBe(false);

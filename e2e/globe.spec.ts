@@ -186,6 +186,7 @@ test('lists what to look up for, soonest first, and shows the one you pick', asy
   const body = panel.locator('.globe-panel__body');
   const kept = await body.evaluate((e) => e.scrollTop);
   await station.click();
+  await expect(page.getByRole('region', { name: 'International Space Station' })).toContainText('A laboratory the size of a football field');
   await expect(page.getByTestId('next-pass')).toContainText('Tuesday, Dec 29 at 11:06 AM. Look north for a bright dot moving east.');
   await button(page, 'Close').click();
 

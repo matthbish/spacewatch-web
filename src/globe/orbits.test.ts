@@ -74,6 +74,7 @@ describe('descriptions', () => {
     expect(describeKind('stations', 'ISS (ZARYA)', 25544)).toBe('Space station');
     expect(describeKind('stations', 'SOYUZ-MS 29', 1)).toBe('Spacecraft');
     expect(describeKind('bright', 'SL-8 R/B', 1)).toBe('Spent rocket stage');
+    expect(describeKind('bright', 'ATLAS CENTAUR 2', 694)).toBe('Spent rocket stage');
     expect(describeKind('debris', 'FENGYUN 1C DEB', 1)).toBe('Space junk');
     expect(describeKind('gps', 'GPS BIIR-5', 1)).toBe('GPS navigation satellite');
     expect(describeKind('active', 'PROBA-V', 1)).toBe('Satellite');

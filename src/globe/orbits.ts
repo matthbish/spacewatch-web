@@ -151,7 +151,7 @@ export const displayName = (e: Elements, i: number) => NAMES[e.id[i]] ?? e.name[
 
 export function describeKind(layer: LayerId | 'recent', name: string, id: number): string {
   if (/\bDEB\b/.test(name)) return 'Space junk';
-  if (/R\/B/.test(name)) return 'Spent rocket stage';
+  if (/R\/B|^ATLAS CENTAUR/.test(name)) return 'Spent rocket stage';
   if (id === 25544 || id === 48274) return 'Space station';
   if (/^(SOYUZ|PROGRESS|CREW DRAGON|CARGO DRAGON|DRAGON|CYGNUS|SHENZHOU|TIANZHOU|STARLINER|HTV)/.test(name)) return 'Spacecraft';
   if (/^STARLINK/.test(name)) return 'Starlink internet satellite';

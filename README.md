@@ -30,8 +30,8 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
   page). Unlike a launch added by hand, it follows the schedule: new launches appear and changed times move.
 - **Globe** — a globe to spin and zoom, with real
   day and night and the live positions of space stations, bright satellites, and GPS, plus Starlink,
-  every other working satellite, and tracked debris on request. Tap one for its height, speed, and
-  orbit, and when to see a station from where you are. **Sightings** lists what you can
+  every other working satellite, and tracked debris on request. Tap one for what it is (for those you can see),
+  its height, speed, and orbit, and when to see a station from where you are. **Sightings** lists what you can
   see without a telescope over the next two weeks, soonest first, and on a phone the Sky button labels them through the camera
   as you point at them. A satellite's own panel can send you straight to it. Shows where recent launches ended up and
   where the next ones will fly. Time can be sped up, and one button
