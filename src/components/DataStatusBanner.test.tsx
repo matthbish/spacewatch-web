@@ -21,5 +21,5 @@ it('says a failed refresh kept the saved data', () => {
 
 it('flags stale data', () => {
   render(<DataStatusBanner status="STALE" lastUpdated={when} />);
-  expect(screen.getByRole('status').textContent).toMatch(/more than 24 hours old/);
+  expect(screen.getByRole('status').textContent).toMatch(/more than 24 hours old, from September 14 at 3:42/);
 });

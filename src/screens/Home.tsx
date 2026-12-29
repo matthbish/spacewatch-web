@@ -5,12 +5,12 @@ import { LaunchCard } from '../components/LaunchCard';
 import { MessageState } from '../components/MessageState';
 import { PageHeader } from '../components/PageHeader';
 import {
-  computeDataStatus, formatLastUpdated, recentlyLaunched, timelineLaunches, upcomingOnly,
+  formatLastUpdated, recentlyLaunched, timelineLaunches, upcomingOnly,
 } from '../domain';
 import { Icon } from '../icons';
 import { sightingFor } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
-import { firstLoad, isCacheStale, isFavorite, refreshNow, setFavorite, useNow, useStore } from '../store';
+import { dataStatus, firstLoad, isFavorite, refreshNow, setFavorite, useNow, useStore } from '../store';
 
 export function HomeScreen() {
   const s = useStore((x) => x);
@@ -23,7 +23,7 @@ export function HomeScreen() {
   const shown = timelineLaunches(upcoming, recent, showRecent && recent.length > 0);
   const waiting = firstLoad(s);
   const busy = s.refreshing || s.manualRefreshing;
-  const status = computeDataStatus(s.online, isCacheStale(s, now), s.lastResult?.kind === 'failed');
+  const status = dataStatus(s, now);
 
   return (
     <>

@@ -60,7 +60,7 @@ export class Engine {
   private resize: ResizeObserver;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  constructor(private canvas: HTMLCanvasElement, start: Camera, private on: { picked: (pick: Pick | null) => void; failed: () => void }) {
+  constructor(private canvas: HTMLCanvasElement, start: Camera, private on: { picked: (pick: Pick | null) => void; failed: (why: 'graphics' | 'loading') => void }) {
     this.camera = start;
     // First, because it throws where there's no 3D, before anything needs cleaning up.
     this.renderer = new Renderer(canvas);
@@ -71,7 +71,7 @@ export class Engine {
       tapped: (x, y) => this.on.picked(this.pick(x, y)),
     }, this.calm);
     this.worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => this.answered(data);
-    this.worker.onerror = () => this.on.failed();
+    this.worker.onerror = () => this.on.failed('loading');
     const { signal } = this.stop;
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; }, { signal });
     canvas.addEventListener('webglcontextrestored', () => this.restore(), { signal });
@@ -222,7 +222,7 @@ export class Engine {
     try {
       this.renderer = new Renderer(this.canvas);
     } catch {
-      this.on.failed();
+      this.on.failed('graphics');
       return;
     }
     if (this.photos) this.renderer.setPhotos(...this.photos);

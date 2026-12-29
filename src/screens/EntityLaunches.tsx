@@ -1,5 +1,6 @@
 import { canAddToCalendar } from '../calendar';
 import { CalendarFeed } from '../components/CalendarFeed';
+import { DataStatusBanner } from '../components/DataStatusBanner';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { FirstLoad } from '../components/FirstLoad';
 import { LaunchCard } from '../components/LaunchCard';
@@ -9,7 +10,7 @@ import { type FavoriteType, byNet, launchMatchesEntity } from '../domain';
 import { Icon } from '../icons';
 import { sightingFor } from '../jellyfish';
 import { requestPermissionForFavorite } from '../notifications';
-import { firstLoad, isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
+import { dataStatus, firstLoad, isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
 
 /** Every cached launch for one rocket / provider / launch site / region. */
 export function EntityLaunchesScreen({ type, id, label }: { type: FavoriteType; id: string; label: string }) {
@@ -41,6 +42,7 @@ export function EntityLaunchesScreen({ type, id, label }: { type: FavoriteType; 
           <CalendarFeed providerId={id} />
         </details>
       )}
+      {launches.length > 0 && <DataStatusBanner status={dataStatus(s, now)} lastUpdated={s.lastRefresh} />}
       {waiting ? <FirstLoad state={waiting} /> : launches.length === 0 ? (
         <MessageState icon="rocketLaunch" title="No upcoming launches" body="We couldn't find any scheduled launches for this right now." />
       ) : (

@@ -1,3 +1,4 @@
+import { DataStatusBanner } from '../components/DataStatusBanner';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { FirstLoad } from '../components/FirstLoad';
 import { JellyfishCandidates } from '../components/JellyfishCandidates';
@@ -9,7 +10,7 @@ import { Icon, type IconName } from '../icons';
 import { activeSighting, jellyfishCandidates } from '../jellyfish';
 import { keptNote } from '../kept';
 import { paths } from '../router';
-import { firstLoad, setFavorite, useNow, useStore } from '../store';
+import { dataStatus, firstLoad, setFavorite, useNow, useStore } from '../store';
 
 const ENTITY_SECTIONS: { type: FavoriteType; title: string; icon: IconName }[] = [
   { type: 'ROCKET', title: 'Rockets', icon: 'rocketLaunch' },
@@ -57,6 +58,7 @@ export function FavoritesScreen() {
   return (
     <>
       <PageHeader title="Favorites" center />
+      {s.launches.length > 0 && (s.place || launches.some((l) => !l.note)) && <DataStatusBanner status={dataStatus(s, now)} lastUpdated={s.lastRefresh} />}
       <JellyfishCandidates state={s} now={now} />
       {waiting && <FirstLoad state={waiting} />}
       {launches.length === 0 && sections.length === 0 ? !starredCandidate && !waiting && (

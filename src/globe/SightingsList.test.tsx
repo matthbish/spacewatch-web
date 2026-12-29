@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, getState, setState } from '../store';
-import { Sightings as Controlled } from './Sightings';
+import { Sightings as Controlled } from './SightingsList';
 import type { Seen } from './sightings';
 
 function Sightings(props: Omit<Parameters<typeof Controlled>[0], 'all' | 'onAll' | 'updated'> & { updated?: number }) {

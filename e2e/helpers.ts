@@ -54,7 +54,7 @@ export async function mockApi(page: Page, opts: { status?: number; body?: unknow
       status: opts.status ?? 200,
       contentType: 'application/json',
       headers: { 'access-control-allow-origin': '*' },
-      body: JSON.stringify(opts.body ?? { count: 4, results: schedule() }),
+      body: JSON.stringify((typeof opts.body === 'function' ? opts.body() : opts.body) ?? { count: 4, results: schedule() }),
     });
   });
   return calls;

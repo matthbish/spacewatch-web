@@ -229,11 +229,15 @@ export async function main(dir) {
       if (text(name) && launches.some((e) => e.provider === id)) providers[id] = name.trim();
     }
     console.log(`${launches.length} launches on the calendar, ${Object.keys(providers).length} providers`);
-    // A provider's file is never dropped once it's out: someone may be subscribed to it.
+    // A provider's file is never dropped once it's out: someone may be subscribed to it. If its last launch
+    // turns out to be someone else's, the file says so once and is then left alone, since it can't be empty.
     return {
-      ...Object.fromEntries(Object.entries(providers).map(([id, name]) => [
-        `launches-${id}.ics`, feed(`${name} launches`, launches.filter((l) => l.provider === Number(id))),
-      ])),
+      ...Object.fromEntries(Object.entries(providers).flatMap(([id, name]) => {
+        const mine = (l) => l.provider === Number(id);
+        const own = launches.some(mine) ? launches.filter(mine)
+          : saved.launches.filter(mine).map((l) => (l.outcome ? l : { ...l, gone: 'unlisted', inApp: false, changed: now, sequence: l.sequence + 1 }));
+        return own.length ? [[`launches-${id}.ics`, feed(`${name} launches`, own)]] : [];
+      })),
       'launches.ics': feed('Rocket launches', launches),
       'calendar.json': `${JSON.stringify({ updated: now, providers, launches })}\n`,
     };

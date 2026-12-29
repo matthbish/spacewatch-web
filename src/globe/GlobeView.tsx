@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { downloadCalendar } from '../calendar';
 import { skyAt } from '../clouds';
 import { CloudNote } from '../components/CloudNote';
+import { CouldNotLoad } from '../components/CouldNotLoad';
 import { CountdownText } from '../components/CountdownText';
+import { describeDataStatus } from '../components/DataStatusBanner';
 import { GlobePanel } from '../components/GlobePanel';
 import { MessageState } from '../components/MessageState';
 import { type Launch, formatClock, formatLastUpdated, formatNet, hasClockTime, upcomingOnly, zeroLabel } from '../domain';
@@ -12,7 +14,7 @@ import { type Place, flightPaths, formatDistance, placeLabel } from '../jellyfis
 import { currentPlace } from '../location';
 import { isPhone } from '../platform';
 import { paths } from '../router';
-import { getState, setPlace, showToast, useNow, useStore } from '../store';
+import { dataStatus, getState, setPlace, showToast, useNow, useStore } from '../store';
 import { useClouds } from '../useClouds';
 import { describeAge, orbitsAreOld } from './age';
 import { Engine, HOME_DISTANCE, LAYER_STYLE, placePoint, startCamera } from './engine';
@@ -24,7 +26,7 @@ import {
 } from './orbits';
 import { passCalendar } from './passCalendar';
 import type { VisiblePass } from './passes';
-import { Sightings } from './Sightings';
+import { Sightings } from './SightingsList';
 import { ISS, type Seen, TIANGONG, describeLook, dockedAt, idInSky, isStation, pair, targets, visibleToEye } from './sightings';
 
 type Selection =
@@ -130,13 +132,14 @@ export function GlobeView() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<Engine | null>(null);
   const [engine, setEngine] = useState<Engine | null>(null);
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState<'graphics' | 'loading' | null>(null);
   const [core, setCore] = useState<CoreData | null>(null);
   const [recent, setRecent] = useState<RecentData | null>(null);
   const [recentFailed, setRecentFailed] = useState(false);
   const [offline, setOffline] = useState(false);
   const [layers, setLayers] = useState<Record<LayerId, LayerState>>({ stations: 'loading', bright: 'loading', gps: 'loading', starlink: 'off', active: 'off', debris: 'off' });
   const [data, setData] = useState<Partial<Record<LayerId, Elements>>>({});
+  const [updated, setUpdated] = useState<Partial<Record<LayerId, number>>>({});
   const [selection, setSelection] = useState<Selection | null>(null);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [query, setQuery] = useState('');
@@ -147,6 +150,10 @@ export function GlobeView() {
   const place = useStore((s) => s.place);
   const launches = useStore((s) => s.launches);
   const now = useNow();
+  const status = useStore((s) => dataStatus(s, Date.now()));
+  const lastRefresh = useStore((s) => s.lastRefresh);
+  const scheduleAge = describeDataStatus(status, lastRefresh);
+  const recentAge = describeAge(recent?.updated, now, 'positions');
 
   // ---- Setting up --------------------------------------------------------------------------------
 
@@ -180,10 +187,11 @@ export function GlobeView() {
     const set = (state: LayerState) => setLayers((l) => ({ ...l, [id]: state }));
     set('loading');
     try {
-      const elements = await loadLayer(id);
+      const { updated: at, elements } = await loadLayer(id);
       if (engineRef.current !== target) return;
       target.addLayer(id, elements);
       setData((d) => ({ ...d, [id]: elements }));
+      setUpdated((u) => ({ ...u, [id]: at }));
       set('on');
     } catch {
       if (engineRef.current === target) set('failed');
@@ -195,10 +203,10 @@ export function GlobeView() {
     try {
       made = new Engine(canvas.current!, left && isSamePlace(left.place, place) ? left.camera : startCamera(place), {
         picked: (pick) => { setSheet(null); setSelection(pick && { kind: 'satellite', ...pick }); },
-        failed: () => { engineRef.current = null; made.dispose(); setBroken(true); },
+        failed: (why) => { engineRef.current = null; made.dispose(); setBroken(why); },
       });
     } catch {
-      setBroken(true);
+      setBroken('graphics');
       return;
     }
     engineRef.current = made;
@@ -304,6 +312,13 @@ export function GlobeView() {
     if (!isSamePlace(passesFrom.current, place)) setSelection((s) => (s?.kind === 'satellite' && s.pass ? { ...s, pass: undefined } : s));
     passesFrom.current = place;
   }, [place]);
+  // Follows a launch that's open through a refresh; one that leaves the list stays as last known.
+  useEffect(() => {
+    setSelection((s) => {
+      const launch = s?.kind === 'upcoming' && launches.find((l) => l.id === s.launch.id && l.padLat != null && l.padLon != null);
+      return launch ? { kind: 'upcoming', launch } : s;
+    });
+  }, [launches]);
   function chooseSighting({ target, pass }: Seen) {
     if (layers[target.layer] === 'off') toggle(target.layer);
     choose(target.layer, target.index, pass);
@@ -361,6 +376,8 @@ export function GlobeView() {
   }, [sheet]);
   const mark = (id: string, where: (at: number) => Vec3 | null) => (element: HTMLElement | null) => engineRef.current?.setMarker(id, element, where);
 
+  // A page left open through an update asks for a file that's gone, which only a reload gets past.
+  if (broken === 'loading') return <CouldNotLoad title="Globe" />;
   if (broken) {
     return (
       <MessageState icon="public" title="The globe can't be shown here" body="This browser or device doesn't support the 3D graphics it needs. Updating the browser may help." />
@@ -368,6 +385,8 @@ export function GlobeView() {
   }
 
   const speed = SPEEDS[speedIndex];
+  // What's shown is only as current as the oldest file it came from.
+  const oldest = core && Math.min(core.updated, ...LAYERS.flatMap(({ id }) => (layers[id] === 'on' ? updated[id] ?? [] : [])));
   // Closing removes what had focus; the globe is the natural place for it to land.
   const toGlobe = () => canvas.current?.focus({ preventScroll: true });
   const closeSheet = () => { setSheet(null); toGlobe(); };
@@ -431,10 +450,10 @@ export function GlobeView() {
                 </div>
               );
             })}
-            {core && (
+            {oldest !== null && (
               <p class="hint">
-                Orbits updated {formatLastUpdated(core.updated)}, from <a href="https://celestrak.org/" target="_blank" rel="noopener noreferrer">CelesTrak</a>.
-                {orbitsAreOld(core.updated, now) && ' That’s a while ago, so positions may be off.'} Secret satellites aren't published. Earth photos by NASA.
+                Orbits updated {formatLastUpdated(oldest)}, from <a href="https://celestrak.org/" target="_blank" rel="noopener noreferrer">CelesTrak</a>.
+                {orbitsAreOld(oldest, now) && ' That’s a while ago, so positions may be off.'} Secret satellites aren't published. Earth photos by NASA.
               </p>
             )}
           </GlobePanel>
@@ -497,6 +516,7 @@ export function GlobeView() {
                 })}
               </ul>
             )}
+            {recentAge && <p class="hint">{recentAge}</p>}
             <h3 class="globe-subhead">Going up next</h3>
             {upcoming.length === 0 ? <p class="hint">No launches with a set time right now.</p> : (
               <ul class="globe-list" aria-label="Upcoming launches">
@@ -507,6 +527,7 @@ export function GlobeView() {
                 ))}
               </ul>
             )}
+            {upcoming.length > 0 && scheduleAge && <p class="hint">{scheduleAge}</p>}
           </GlobePanel>
         )}
 
@@ -523,17 +544,22 @@ export function GlobeView() {
               {group.length === 1 ? 'One object from this launch is in orbit' : `${group.length} objects from this launch are in orbit`}, lit up on the globe
               {group.length === 1 ? ' with its path.' : ' with the path of one.'} {listNames(group.map((g) => g.name))}
             </p>
+            {recentAge && <p class="hint">{recentAge}</p>}
           </GlobePanel>
         )}
         {!sheet && selection?.kind === 'upcoming' && (
           <GlobePanel title={selection.launch.missionName} subtitle={selection.launch.rocketName} onClose={deselect} onHeight={onHeight}>
             <p class="globe-copy">
-              <CountdownText net={selection.launch.net} passed={selection.launch.net <= now} passedLabel={zeroLabel(selection.launch.status)} /> · {formatNet(selection.launch)}
+              {hasClockTime(selection.launch) && (
+                <><CountdownText net={selection.launch.net} passed={selection.launch.net <= now} passedLabel={zeroLabel(selection.launch.status)} /> · </>
+              )}
+              {formatNet(selection.launch)}
             </p>
             <p class="globe-copy">
               {!flightPaths(selection.launch) ? "Its direction isn't known, so only the launch site is marked."
                 : flightPaths(selection.launch)!.length > 1 ? 'The lines are the ways it could fly to orbit. The schedule doesn’t say which.' : 'The line is its estimated path to orbit.'}
             </p>
+            {scheduleAge && <p class="hint">{scheduleAge}</p>}
             <a class="text-button" href={paths.launch(selection.launch.id)}>Launch details</a>
           </GlobePanel>
         )}

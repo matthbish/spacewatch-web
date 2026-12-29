@@ -37,6 +37,41 @@ test('offline with a cache: shows it, clearly labelled with its age', async ({ p
   await expect(banner).toHaveCount(0);
 });
 
+test('every screen with launch times says when they are old', async ({ page }) => {
+  await mockApi(page, { status: 503 });
+  await page.route('https://raw.githubusercontent.com/**', (route) => route.fulfill({ status: 503, body: '' }));
+  await seedStorage(page, {
+    'spacewatch.launches': [cachedLaunch('a', 10 * HOUR)], 'spacewatch.lastRefresh': Date.now() - 72 * HOUR,
+    'spacewatch.favorites': [{ type: 'LAUNCH', refId: 'a', displayName: 'Mission a', savedAt: 0 }],
+  });
+  for (const path of ['./', './#/favorites', './#/launch/a', './#/entity/ROCKET/164/Falcon%209']) {
+    await page.goto(path);
+    await expect(page.getByTestId('data-status-banner')).toHaveCount(1);
+    await expect(page.getByTestId('data-status-banner')).toContainText('Refresh failed. Showing the last saved launch data from');
+  }
+  await page.goto('./#/globe');
+  await page.getByRole('button', { name: 'Launches', exact: true }).click();
+  const hint = page.getByText(/Refresh failed\. Showing the last saved launch data from/);
+  await expect(hint).toBeVisible();
+  await page.getByRole('list', { name: 'Upcoming launches' }).getByRole('button').first().click();
+  await expect(hint).toBeVisible();
+});
+
+test('current launch times carry no label, nor does a page without any', async ({ page }) => {
+  await mockApi(page);
+  await seedStorage(page, { 'spacewatch.launches': [cachedLaunch('a', 30 * HOUR)], 'spacewatch.lastRefresh': Date.now() - HOUR });
+  for (const path of ['./#/launch/a', './#/entity/ROCKET/164/Falcon%209']) {
+    await page.goto(path);
+    await expect(page.getByRole('main')).toContainText('Mission a');
+    await expect(page.getByTestId('data-status-banner')).toHaveCount(0);
+  }
+  await page.context().setOffline(true);
+  await expect(page.getByTestId('data-status-banner')).toHaveCount(1);
+  await page.evaluate(() => { location.hash = '#/favorites'; });
+  await expect(page.getByText('No favorites yet')).toBeVisible();
+  await expect(page.getByTestId('data-status-banner')).toHaveCount(0);
+});
+
 test('stale cache that fails to refresh keeps the data and says so', async ({ page }) => {
   await mockApi(page, { status: 503 });
   await seedStorage(page, { 'spacewatch.launches': [cachedLaunch('a', 10 * HOUR)], 'spacewatch.lastRefresh': Date.now() - 30 * HOUR });

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { canAddToCalendar, downloadCalendar, launchCalendar } from '../calendar';
 import { AskAi } from '../components/AskAi';
 import { CountdownText } from '../components/CountdownText';
+import { DataStatusBanner } from '../components/DataStatusBanner';
 import { FavoriteButton } from '../components/FavoriteButton';
 import { FirstLoad } from '../components/FirstLoad';
 import { JellyfishInfo } from '../components/JellyfishInfo';
@@ -18,7 +19,7 @@ import { type Place, activeSighting, jellyfishVerdict, whyNot } from '../jellyfi
 import { keptNote } from '../kept';
 import { requestPermissionForFavorite } from '../notifications';
 import { paths } from '../router';
-import { firstLoad, isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
+import { dataStatus, firstLoad, isFavorite, setFavorite, showToast, useNow, useStore } from '../store';
 
 /**
  * Launch Library webcast links are often dead. A no-cors HEAD can't read the status, but it does
@@ -123,6 +124,7 @@ export function DetailScreen({ id }: { id: string }) {
           credit={launch.imageCredit ?? null}
           license={launch.imageLicense ?? null}
         />
+        {!note && !passed && <DataStatusBanner status={dataStatus(s, now)} lastUpdated={s.lastRefresh} />}
         <div class="detail__countdown">
           {note ? <span class="countdown countdown--large countdown--words">{note.heading}</span> : passed || hasClockTime(launch)
             ? <CountdownText net={launch.net} passed={passed} passedLabel={zeroLabel(launch.status)} class="countdown--large" />

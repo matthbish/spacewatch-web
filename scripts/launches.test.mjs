@@ -277,13 +277,22 @@ describe('a whole run', () => {
     expect(read('launches-147.ics')).not.toBe(before);
     expect(read('launches-147.ics')).toContain('SUMMARY:Off the schedule: ');
   });
-  it('keeps a file for a provider whose only launch turns out to be someone else’s', async () => {
+  it.each([
+    ['someone else’s', () => planned('e', Date.now() + DAY)],
+    ['nobody’s', () => ({ ...planned('e', Date.now() + DAY), launch_service_provider: null })],
+  ])('never empties the file of a provider whose only launch turns out to be %s', async (_, moved) => {
     serve(() => Response.json(body(recent())));
     await main(dir);
-    serve(() => Response.json(body(recent())), () => Response.json(list(planned('a', Date.now() + DAY), planned('e', Date.now() + DAY))));
+    const before = read('launches-147.ics');
+    serve(() => Response.json(body(recent())), () => Response.json(list(planned('a', Date.now() + DAY), moved())));
     await main(dir);
-    expect(read('launches-147.ics')).not.toContain('VEVENT');
-    expect(read('launches-121.ics')).toContain('UID:feed_e@');
+    const after = read('launches-147.ics');
+    expect(before).toContain('VALARM');
+    expect(after).toContain('SUMMARY:Off the schedule: ');
+    expect(after).not.toContain('VALARM');
+    expect(read('launches.ics')).toContain('UID:feed_e@');
+    await main(dir);
+    expect(read('launches-147.ics')).toBe(after);
   });
   it('fails when there is nothing to publish at all', async () => {
     serve(() => new Response('', { status: 429 }), () => new Response('', { status: 429 }));

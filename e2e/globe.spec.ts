@@ -11,19 +11,19 @@ const orbits = JSON.parse(readFileSync('src/globe/test-orbits.json', 'utf8')) as
 const NOW = Date.parse('2026-12-24T00:00:00Z');
 const winterville = { name: 'Winterville, NC', lat: 35.53, lon: -77.4 };
 
-async function open(page: Page, opts: { place?: object | null; fail?: () => boolean; now?: number } = {}) {
+async function open(page: Page, opts: { place?: object | null; fail?: () => boolean; now?: number; updated?: Record<string, number>; crs?: () => object } = {}) {
   const requested: string[] = [];
   await page.clock.install({ time: opts.now ?? NOW });
   const cape = (id: string, mission: string, offset: number, type: string) => {
     const d = dto({ id, mission, rocketId: 164, rocket: 'Falcon 9 Block 5', providerId: 121, provider: 'SpaceX', location: 'Cape Canaveral SFS, FL, USA', country: 'USA', netOffsetMs: offset }, NOW);
     return { ...d, net_precision: { abbrev: 'MIN' }, mission: { ...d.mission, type }, pad: { ...d.pad, latitude: 28.56, longitude: -80.58 } };
   };
-  await mockApi(page, { body: { results: [cape('crs', 'CRS-99', 9 * HOUR, 'Resupply'), cape('star', 'Starlink Group 99', 30 * HOUR, 'Communications')] } });
+  await mockApi(page, { body: () => ({ results: [{ ...cape('crs', 'CRS-99', 9 * HOUR, 'Resupply'), ...opts.crs?.() }, cape('star', 'Starlink Group 99', 30 * HOUR, 'Communications')] }) });
   await page.route('https://raw.githubusercontent.com/**', (route) => {
     const file = route.request().url().split('/').pop()!.replace('.json', '');
     requested.push(file);
     return opts.fail?.() ? route.fulfill({ status: 503, body: '' })
-      : route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: JSON.stringify(orbits[file]) });
+      : route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'text/plain', body: JSON.stringify({ ...(orbits[file] as object), ...(opts.updated?.[file] && { updated: opts.updated[file] }) }) });
   });
   if (opts.place !== null) await seedStorage(page, { 'spacewatch.place': opts.place ?? winterville });
   await page.goto('./#/globe');
@@ -420,6 +420,55 @@ test('admits when the orbits are old', async ({ page }) => {
   await button(page, 'Add to calendar').click();
   const event = readFileSync(await (await download).path(), 'utf8').replace(/\r\n /g, '');
   expect(event).toContain('Orbits are from Dec 23');
+});
+
+test('admits when only some of the orbits are old', async ({ page }) => {
+  const now = NOW + 9 * 24 * HOUR;
+  await open(page, { now, updated: { core: now - HOUR } });
+  await button(page, 'Show').click();
+  const hint = page.getByText(/Orbits updated/);
+  await expect(hint).toContainText('January 1');
+  await expect(hint).not.toContainText('may be off');
+  const starlink = page.getByRole('switch', { name: 'Starlink' });
+  await starlink.click();
+  await expect(hint).toContainText('December 23');
+  await expect(hint).toContainText('positions may be off');
+  await starlink.click();
+  await expect(hint).toContainText('January 1');
+  await button(page, 'Launches').click();
+  const old = page.getByText('Orbits are from Dec 23, 2026, so positions may be off.');
+  await expect(old).toBeVisible();
+  await page.getByRole('list', { name: 'Recent launches' }).getByRole('button').first().click();
+  await expect(old).toBeVisible();
+});
+
+test('an open launch follows its new time after a refresh', async ({ page }) => {
+  let changes: object = {};
+  await open(page, { crs: () => changes });
+  await button(page, 'Launches').click();
+  await page.getByRole('list', { name: 'Upcoming launches' }).getByRole('button', { name: /CRS-99/ }).click();
+  const panel = page.getByRole('region', { name: 'CRS-99' });
+  await expect(panel).toContainText('Dec 24, 2026, 9:00 AM');
+  const refreshLater = async () => {
+    await page.clock.fastForward(4 * HOUR);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  };
+  changes = { net: new Date(NOW + 20 * HOUR).toISOString() };
+  await refreshLater();
+  await expect(panel).toContainText('Dec 24, 2026, 8:00 PM');
+  changes = { net: new Date(NOW + 21 * HOUR).toISOString(), net_precision: { abbrev: 'M' } };
+  await refreshLater();
+  await expect(panel).toContainText('December 2026');
+  await expect(panel).not.toContainText('T−');
+});
+
+test('a missing worker file asks for a reload, not a better browser', async ({ page }) => {
+  await page.route('**/assets/worker-*.js', (route) => route.fulfill({ status: 404, body: '' }));
+  await open(page);
+  await expect(page.getByRole('heading', { name: "Couldn't load the globe" })).toBeVisible();
+  await page.unroute('**/assets/worker-*.js');
+  await button(page, 'Reload').click();
+  await drawn(page, 12);
 });
 
 test('a satellite can still be opened when only the main file failed', async ({ page }) => {

@@ -624,6 +624,13 @@ describe('favorite launches that drop out of the list', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'spacewatch.kept' }));
     expect(getState().kept[0].launch.id).toBe('theirs');
     expect(getState().place).toBe(place);
+    localStorage.setItem('spacewatch.favorites', JSON.stringify([{ type: 'LAUNCH', refId: 'a', displayName: 'A', savedAt: 1 }]));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'spacewatch.favorites' }));
+    expect(getState().favorites).toHaveLength(1);
+    expect(getState().place).toBe(place);
+    localStorage.setItem('spacewatch.place', JSON.stringify({ ...place, name: 'Home' }));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'spacewatch.place' }));
+    expect(getState().place?.name).toBe('Home');
   });
 
   it('uses what another tab found instead of asking again', async () => {

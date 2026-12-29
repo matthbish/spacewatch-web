@@ -6,7 +6,7 @@ import {
 } from './config';
 import {
   FAVORITE_TYPES, type Favorite, type FavoriteType, type Launch, type RefreshResult,
-  awaitingResult, favoriteKey, hasPassed, isFinal, isSoon, lacksResult, mapLaunchesResponse, mergeLaunches,
+  awaitingResult, computeDataStatus, favoriteKey, hasPassed, isFinal, isSoon, lacksResult, mapLaunchesResponse, mergeLaunches,
 } from './domain';
 import type { Place } from './jellyfish';
 import { type KeptLaunch, applySchedule, isKeptLaunch, isLongFlown, keepFavorites } from './kept';
@@ -193,7 +193,10 @@ export function setState(patch: Partial<State>, persist = true) {
 
 /** Re-reads persisted state, e.g. after another tab changed it. Also used to reset tests. */
 export function reloadFromStorage() {
-  setState(loadPersisted(), false);
+  const loaded = loadPersisted();
+  // The same place stays the same object, or lists worked out from it would start over.
+  const isUnchanged = JSON.stringify(loaded.place) === JSON.stringify(state.place);
+  setState({ ...loaded, ...(isUnchanged && { place: state.place }) }, false);
 }
 
 /** Kept launches alone, for the same reason as the forecast below. */
@@ -254,6 +257,7 @@ export const TTL_MS = CACHE_TTL_HOURS * 3_600_000;
 const FETCH_TIMEOUT_MS = 15_000;
 
 export const isCacheStale = (s: State, now: number) => s.lastRefresh !== null && now - s.lastRefresh > TTL_MS;
+export const dataStatus = (s: State, now: number) => computeDataStatus(s.online, isCacheStale(s, now), s.lastResult?.kind === 'failed');
 
 /** How the very first load is going, while there's nothing saved to show; null once there is, or when there's truly nothing. */
 export function firstLoad(s: State): 'loading' | 'failed' | null {

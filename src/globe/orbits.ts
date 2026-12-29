@@ -45,7 +45,11 @@ export async function loadRecent(): Promise<RecentData> {
   if (!Array.isArray(d.launches)) throw new SyntaxError('Malformed orbit data');
   return { updated: Number(d.updated), launches: (d.launches as LaunchGroup[]).filter((l) => Array.isArray(l.objects) && l.objects.length > 0), recent: checkElements(d.recent) };
 }
-export const loadLayer = async (layer: 'starlink' | 'active' | 'debris') => checkElements((await load(layer))[layer]);
+/** Each file is updated on its own, so one can be older than the others. */
+export async function loadLayer(layer: 'starlink' | 'active' | 'debris'): Promise<{ updated: number; elements: Elements }> {
+  const d = await load(layer);
+  return { updated: Number(d.updated), elements: checkElements(d[layer]) };
+}
 
 export function toSatrec(e: Elements, i: number): SatRec {
   return json2satrec({

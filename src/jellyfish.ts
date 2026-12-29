@@ -116,7 +116,14 @@ export function flightAzimuths(l: Launch): number[] {
   if (near(l, 37.85, -75.5)) return [110, 140];
   if (near(l, -39.26, 177.87)) return polar ? [185] : [60, 100, 140, 185];
   if (equatorial) return [90, 105];
-  if (polar) return l.padLat! >= 0 ? [190] : [190, 350];
+  if (polar) {
+    // Plesetsk flies to sun-synchronous orbits a little west of north, and to 82° ones a little east.
+    if (near(l, 62.9, 40.6)) return code === 'SSO' ? [345] : [345, 15];
+    // Norway, Sweden, and Shetland; then Vostochny, Baikonur, and Kourou.
+    if (l.padLat! > 58 || near(l, 51.9, 128.3) || near(l, 46, 63.3) || near(l, 5.2, -52.8)) return [350];
+    const isEastAsiaOrIndia = l.padLat! > 0 && l.padLat! < 45 && l.padLon! > 75 && l.padLon! < 147;
+    return isEastAsiaOrIndia || near(l, 57.4, -152.3) ? [190] : [190, 350];
+  }
   return [0, 45, 90, 135, 180, 225, 270, 315];
 }
 

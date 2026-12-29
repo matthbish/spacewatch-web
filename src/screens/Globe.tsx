@@ -1,6 +1,6 @@
 import type { ComponentChildren, ComponentType } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { MessageState } from '../components/MessageState';
+import { CouldNotLoad } from '../components/CouldNotLoad';
 import { PageHeader } from '../components/PageHeader';
 import { Icon } from '../icons';
 import { isPhone } from '../platform';
@@ -21,11 +21,7 @@ function OnDemand<P extends object>({ title, back = false, action, load, props }
     <div class="globe always-dark">
       <PageHeader title={title} center={!back} back={back} busy={!View && !failed} busyLabel={`Loading the ${title.toLowerCase()}`}>{action}</PageHeader>
       {View && <View {...props} />}
-      {failed && (
-        <MessageState icon="wifiOff" title={`Couldn't load the ${title.toLowerCase()}`} body="Check your connection and try again.">
-          <button type="button" class="button" onClick={() => location.reload()}>Reload</button>
-        </MessageState>
-      )}
+      {failed && <CouldNotLoad title={title} />}
     </div>
   );
 }

@@ -98,7 +98,9 @@ describe('loading', () => {
     serve(orbits.recent);
     expect((await loadRecent()).launches).toHaveLength(2);
     serve(orbits.starlink);
-    expect((await loadLayer('starlink')).id).toHaveLength(3);
+    const starlink = await loadLayer('starlink');
+    expect(starlink.elements.id).toHaveLength(3);
+    expect(starlink.updated).toBe(orbits.starlink.updated);
   });
   it('rejects an error, or a file with columns that do not line up', async () => {
     serve({}, 503);

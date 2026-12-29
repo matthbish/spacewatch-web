@@ -44,7 +44,7 @@ launch reminders. Runs in any modern browser and installs as an app (PWA) on pho
   privacy, and data-source attribution.
 - **Offline** — installable PWA; the app shell works offline and cached launch data stays
   available, always labelled as offline/stale rather than passed off as current.
-- **Install** — a quiet "Install app" link at the bottom of each page (side rail on desktop). In
+- **Install** — a quiet "Install app" link at the bottom of most pages (side rail on desktop). In
   Chrome, Edge, and Samsung Internet it opens the browser's install dialog directly; in Firefox and
   on iOS, where sites can't trigger installation, it leads to Settings → Install app with the steps
   for that browser. It disappears once installed and can be switched off in Settings.
@@ -281,9 +281,9 @@ what each event said, so an event's version only goes up when something about it
 
 ## Support SpaceWatch
 
-A small "Support SpaceWatch" link appears on every page (page footer on mobile, side rail on
-desktop) and opens the in-app Support page, which offers two ways to chip in, each opening in a
-new tab: [GitHub Sponsors](https://github.com/sponsors/matthbish) and
+A small "Support SpaceWatch" link sits in the side rail on desktop and in the page footer on phones
+(not on the globe and camera pages, which fill the screen). It opens the in-app Support page, which
+offers two ways to chip in, each opening in a new tab: [GitHub Sponsors](https://github.com/sponsors/matthbish) and
 [Ko-fi](https://ko-fi.com/matthewbishop). The options live in one list, `SUPPORT_OPTIONS` in
 [`src/config.ts`](src/config.ts). Add, remove, or reorder entries there (Stripe payment links,
 PayPal.me, and so on work the same way). No payment code lives in this repo.

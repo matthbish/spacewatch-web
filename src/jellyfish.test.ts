@@ -89,6 +89,14 @@ describe('what to tell the viewer', () => {
     expect(rough).toMatchObject({ sighting: { chance: 'POSSIBLE' } });
   });
 
+  it('looks for a polar launch from Plesetsk to the north, where it flies', () => {
+    const l = at('2027-03-20T16:30:00Z', { padLat: 62.93, padLon: 40.46, orbitCode: 'SSO' });
+    const slots = Array.from({ length: 144 }, (_, i) => ({ ...l, net: l.net + i * 600_000 }));
+    const seenFrom = (place: Place) => slots.filter((s) => jellyfishVerdict(s, place).visible).length;
+    expect(seenFrom({ name: 'Murmansk, Russia', lat: 68.97, lon: 33.08 })).toBeGreaterThan(0);
+    expect(seenFrom({ name: 'Moscow, Russia', lat: 55.75, lon: 37.62 })).toBe(0);
+  });
+
   it('re-evaluates when the viewer moves', () => {
     const l = at('2022-05-06T09:42:00Z');
     expect(jellyfishVerdict(l, ORLANDO).visible).toBe(true);
@@ -132,6 +140,25 @@ describe('flight paths', () => {
     expect(heights).toEqual([...heights].sort((a, b) => a - b));
     expect(heights[heights.length - 1]).toBeGreaterThan(150);
     expect(flightPaths(at('2022-05-06T09:42:00Z'))).toHaveLength(3);
+  });
+  it.each<[string, number, number, 'SSO' | 'PO', string[]]>([
+    ['Plesetsk', 62.93, 40.46, 'SSO', ['north']],
+    ['Plesetsk', 62.93, 40.46, 'PO', ['north', 'north']],
+    ['Vostochny', 51.88, 128.33, 'SSO', ['north']],
+    ['Baikonur', 45.92, 63.34, 'SSO', ['north']],
+    ['Kourou', 5.24, -52.77, 'SSO', ['north']],
+    ['Andøya', 69.11, 15.59, 'SSO', ['north']],
+    ['SaxaVord', 60.82, -0.77, 'PO', ['north']],
+    ['Kodiak', 57.44, -152.34, 'SSO', ['south']],
+    ['Jiuquan', 40.96, 100.29, 'SSO', ['south']],
+    ['Taiyuan', 38.85, 111.61, 'SSO', ['south']],
+    ['Tanegashima', 30.4, 130.97, 'SSO', ['south']],
+    ['Sriharikota', 13.73, 80.23, 'SSO', ['south']],
+    ['Vandenberg', 34.63, -120.61, 'SSO', ['south']],
+    ['somewhere new', 44.6, -1.2, 'SSO', ['south', 'north']],
+  ])('to polar orbits leave %s (%d, %d, %s) the way launches there do', (_, padLat, padLon, orbitCode, expected) => {
+    const paths = flightPaths(at('2022-05-06T09:42:00Z', { padLat, padLon, orbitCode }))!;
+    expect(paths.map((p) => (p[p.length - 1][0] > padLat ? 'north' : 'south'))).toEqual(expected);
   });
   it('are not guessed at for an unfamiliar site', () => {
     expect(flightPaths(at('2022-05-06T09:42:00Z', { padLat: 28.2, padLon: 102 }))).toBeNull();

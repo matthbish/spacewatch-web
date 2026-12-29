@@ -3,12 +3,13 @@ import { describeAge, orbitsAreOld } from './age';
 
 const DAY = 86_400_000;
 const NOW = new Date('2026-12-24T12:00:00').getTime();
-const ago = (days: number, what: 'times' | 'labels' = 'times') => describeAge(NOW - days * DAY, NOW, what);
+const ago = (days: number, what: 'times' | 'labels' | 'positions' = 'times') => describeAge(NOW - days * DAY, NOW, what);
 
 it('is quiet until three days have passed', () => {
   for (const days of [-1, 0, 1, 2.9, 3]) expect(ago(days)).toBeNull();
   expect(ago(3.01)).toBe('Orbits are from Dec 21, so times can be off by a few minutes.');
   expect(ago(4, 'labels')).toBe('Orbits are from Dec 20, so satellites can be a few minutes ahead of or behind their labels.');
+  expect(ago(4, 'positions')).toBe('Orbits are from Dec 20, so positions may be off.');
 });
 
 it('stops putting a number on it past two weeks', () => {
