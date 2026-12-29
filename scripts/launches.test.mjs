@@ -278,13 +278,16 @@ describe('a whole run', () => {
     expect(read('launches-147.ics')).toContain('SUMMARY:Off the schedule: ');
   });
   it.each([
-    ['someone else’s', () => planned('e', Date.now() + DAY)],
-    ['nobody’s', () => ({ ...planned('e', Date.now() + DAY), launch_service_provider: null })],
+    ['someone else’s', {}],
+    ['nobody’s', { launch_service_provider: null }],
   ])('never empties the file of a provider whose only launch turns out to be %s', async (_, moved) => {
-    serve(() => Response.json(body(recent())));
+    const at = Date.now() + DAY;
+    const theirs = { ...planned('e', at), launch_service_provider: { id: 147, name: 'Rocket Lab' } };
+    const version = () => Number(/SEQUENCE:(\d+)/.exec(read('launches-147.ics'))[1]);
+    serve(() => Response.json(body(recent())), () => Response.json(list(planned('a', at), theirs)));
     await main(dir);
     const before = read('launches-147.ics');
-    serve(() => Response.json(body(recent())), () => Response.json(list(planned('a', Date.now() + DAY), moved())));
+    serve(() => Response.json(body(recent())), () => Response.json(list(planned('a', at), { ...planned('e', at), ...moved })));
     await main(dir);
     const after = read('launches-147.ics');
     expect(before).toContain('VALARM');
@@ -293,6 +296,11 @@ describe('a whole run', () => {
     expect(read('launches.ics')).toContain('UID:feed_e@');
     await main(dir);
     expect(read('launches-147.ics')).toBe(after);
+    const offTheSchedule = version();
+    serve(() => Response.json(body(recent())), () => Response.json(list(planned('a', at), theirs)));
+    await main(dir);
+    expect(read('launches-147.ics')).not.toContain('Off the schedule');
+    expect(version()).toBeGreaterThan(offTheSchedule);
   });
   it('fails when there is nothing to publish at all', async () => {
     serve(() => new Response('', { status: 429 }), () => new Response('', { status: 429 }));

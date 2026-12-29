@@ -41,14 +41,19 @@ test('every screen with launch times says when they are old', async ({ page }) =
   await mockApi(page, { status: 503 });
   await page.route('https://raw.githubusercontent.com/**', (route) => route.fulfill({ status: 503, body: '' }));
   await seedStorage(page, {
-    'spacewatch.launches': [cachedLaunch('a', 10 * HOUR)], 'spacewatch.lastRefresh': Date.now() - 72 * HOUR,
+    'spacewatch.launches': [cachedLaunch('a', 10 * HOUR), cachedLaunch('b', -HOUR), { ...cachedLaunch('c', -2 * HOUR), status: 'SUCCESS' }],
+    'spacewatch.lastRefresh': Date.now() - 72 * HOUR,
     'spacewatch.favorites': [{ type: 'LAUNCH', refId: 'a', displayName: 'Mission a', savedAt: 0 }],
   });
-  for (const path of ['./', './#/favorites', './#/launch/a', './#/entity/ROCKET/164/Falcon%209']) {
+  for (const path of ['./', './#/favorites', './#/launch/a', './#/launch/b', './#/entity/ROCKET/164/Falcon%209']) {
     await page.goto(path);
     await expect(page.getByTestId('data-status-banner')).toHaveCount(1);
     await expect(page.getByTestId('data-status-banner')).toContainText('Refresh failed. Showing the last saved launch data from');
   }
+  // How a launch ended doesn't go out of date.
+  await page.goto('./#/launch/c');
+  await expect(page.getByRole('heading', { name: 'Mission c' })).toBeVisible();
+  await expect(page.getByTestId('data-status-banner')).toHaveCount(0);
   await page.goto('./#/globe');
   await page.getByRole('button', { name: 'Launches', exact: true }).click();
   const hint = page.getByText(/Refresh failed\. Showing the last saved launch data from/);

@@ -163,7 +163,8 @@ export function updateEvents(saved, upcoming, previous, now) {
   return kept.sort((a, b) => a.net - b.net || (a.id < b.id ? -1 : 1)).map((l) => {
     const old = before.get(l.id);
     const hash = createHash('sha256').update(JSON.stringify(launchEvent(l))).digest('hex').slice(0, 12);
-    return { ...l, hash, ...(old?.hash === hash ? { changed: old.changed, sequence: old.sequence } : { changed: now, sequence: old ? old.sequence + 1 : 0 }) };
+    // A new provider counts as a change: the old one's file gets a version of its own, which this has to stay ahead of.
+    return { ...l, hash, ...(old?.hash === hash && old.provider === l.provider ? { changed: old.changed, sequence: old.sequence } : { changed: now, sequence: old ? old.sequence + 1 : 0 }) };
   });
 }
 

@@ -124,7 +124,7 @@ export function DetailScreen({ id }: { id: string }) {
           credit={launch.imageCredit ?? null}
           license={launch.imageLicense ?? null}
         />
-        {!note && !passed && <DataStatusBanner status={dataStatus(s, now)} lastUpdated={s.lastRefresh} />}
+        {!note && !isFinal(launch.status) && <DataStatusBanner status={dataStatus(s, now)} lastUpdated={s.lastRefresh} />}
         <div class="detail__countdown">
           {note ? <span class="countdown countdown--large countdown--words">{note.heading}</span> : passed || hasClockTime(launch)
             ? <CountdownText net={launch.net} passed={passed} passedLabel={zeroLabel(launch.status)} class="countdown--large" />
