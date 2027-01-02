@@ -1,0 +1,23 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//SpaceWatch//EN
+NAME:Firefly Aerospace launches
+X-WR-CALNAME:Firefly Aerospace launches
+REFRESH-INTERVAL;VALUE=DURATION:PT2H
+X-PUBLISHED-TTL:PT2H
+BEGIN:VEVENT
+UID:feed_d1a3807e-f304-467c-a095-e08b86924347@spacewatch-web
+DTSTAMP:20261224T145333Z
+LAST-MODIFIED:20261224T145333Z
+SEQUENCE:0
+DTSTART;VALUE=DATE:20270215
+DTEND;VALUE=DATE:20270216
+TRANSP:TRANSPARENT
+SUMMARY:Firefly Alpha Block 2 · QuickSounder
+LOCATION:Vandenberg SFB\, CA\, USA
+DESCRIPTION:No exact time yet. Launch times often change\, and calendar ap
+ ps can take a day to catch up\, so check SpaceWatch first: https://matthb
+ ish.github.io/spacewatch-web/#/launch/d1a3807e-f304-467c-a095-e08b8692434
+ 7
+END:VEVENT
+END:VCALENDAR

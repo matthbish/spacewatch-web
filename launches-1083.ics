@@ -1,0 +1,29 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//SpaceWatch//EN
+NAME:Space One launches
+X-WR-CALNAME:Space One launches
+REFRESH-INTERVAL;VALUE=DURATION:PT2H
+X-PUBLISHED-TTL:PT2H
+BEGIN:VEVENT
+UID:feed_7149bbf6-bf27-4115-bb19-8c7c7b93fad9@spacewatch-web
+DTSTAMP:20261224T145333Z
+LAST-MODIFIED:20261224T145333Z
+SEQUENCE:0
+DTSTART:20270122T060000Z
+DTEND:20270122T063000Z
+TRANSP:TRANSPARENT
+SUMMARY:Kii-based Advanced & Instant ROcket System · JSDF SDA Demonstrati
+ on satellite
+LOCATION:Spaceport Kii\, Japan
+DESCRIPTION:Launch times often change\, and calendar apps can take a day t
+ o catch up\, so check SpaceWatch first: https://matthbish.github.io/space
+ watch-web/#/launch/7149bbf6-bf27-4115-bb19-8c7c7b93fad9
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Kii-based Advanced & Instant ROcket System · JSDF SDA Demonst
+ ration satellite
+TRIGGER:-PT1H
+END:VALARM
+END:VEVENT
+END:VCALENDAR
